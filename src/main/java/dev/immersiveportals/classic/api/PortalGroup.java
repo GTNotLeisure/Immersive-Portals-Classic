@@ -8,6 +8,7 @@ import java.util.UUID;
 import dev.immersiveportals.classic.core.geom.AnnulusShape;
 import dev.immersiveportals.classic.core.geom.CylinderShape;
 import dev.immersiveportals.classic.core.geom.FramelessShape;
+import dev.immersiveportals.classic.core.geom.PenShape;
 import dev.immersiveportals.classic.core.geom.PolygonShape;
 import dev.immersiveportals.classic.core.geom.RectShape;
 import dev.immersiveportals.classic.core.geom.RectUnionShape;
@@ -52,6 +53,7 @@ public record PortalGroup(int dimension, PortalSpec primary, boolean twoWay, boo
         }
         var shape = primary.shape();
         if (!(shape instanceof RectShape || shape instanceof RectUnionShape
+            || shape instanceof PenShape
             || shape instanceof PolygonShape
             || shape instanceof AnnulusShape
             || shape instanceof CylinderShape

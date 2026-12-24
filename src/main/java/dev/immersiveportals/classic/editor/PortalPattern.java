@@ -1,5 +1,7 @@
 package dev.immersiveportals.classic.editor;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -8,16 +10,22 @@ import java.util.Objects;
 import dev.immersiveportals.classic.core.geom.AnnulusShape;
 import dev.immersiveportals.classic.core.geom.CylinderShape;
 import dev.immersiveportals.classic.core.geom.FramelessShape;
+import dev.immersiveportals.classic.core.geom.PenPath;
+import dev.immersiveportals.classic.core.geom.PenShape;
 import dev.immersiveportals.classic.core.geom.PolygonShape;
 import dev.immersiveportals.classic.core.geom.Rect2D;
 import dev.immersiveportals.classic.core.geom.RectShape;
 import dev.immersiveportals.classic.core.geom.Shape2D;
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufInputStream;
+import io.netty.buffer.ByteBufOutputStream;
 
-public record PortalPattern(Form form, List<Point> points, int parameter) {
+public record PortalPattern(Form form, List<Point> points, int parameter, PenPath path) {
 
-    public static final int GRID = 32;
-    public static final int MAX_POINTS = 32;
+    public static final int GRID = PenPath.GRID;
+    public static final int MAX_POINTS = PenPath.MAX_KNOTS;
+    protected static final int MAX_BYTES = 1 + PenPath.MAX_BYTES;
+    private static final int PEN = 128;
 
     public enum Form {
 
@@ -68,11 +76,21 @@ public record PortalPattern(Form form, List<Point> points, int parameter) {
         this(form, points, form.initial());
     }
 
+    public PortalPattern(Form form, List<Point> points, int parameter) {
+        this(form, points, parameter, null);
+    }
+
+    public static PortalPattern pen(PenPath path) {
+        return new PortalPattern(Form.CUSTOM, List.of(), 0, Objects.requireNonNull(path));
+    }
+
     public PortalPattern {
         Objects.requireNonNull(form);
         if (!form.accepts(parameter)) throw new IllegalArgumentException("Invalid shape parameter");
         points = List.copyOf(points);
-        if (form == Form.CUSTOM ? !simple(points) : !points.isEmpty()) {
+        if (path != null) {
+            if (form != Form.CUSTOM || !points.isEmpty()) throw new IllegalArgumentException("Invalid path form");
+        } else if (form == Form.CUSTOM ? !simple(points) : !points.isEmpty()) {
             throw new IllegalArgumentException("Expected a simple portal outline");
         }
     }
@@ -85,6 +103,7 @@ public record PortalPattern(Form form, List<Point> points, int parameter) {
      * Identifies which built-in shape preset (or {@link Form#CUSTOM}) matches an existing portal shape.
      */
     public static Form recognize(Shape2D shape) {
+        if (shape instanceof PenShape) return Form.CUSTOM;
         if (shape instanceof RectShape) return Form.RECTANGLE;
         if (shape instanceof FramelessShape) return Form.FRAMELESS;
         if (shape instanceof AnnulusShape) return Form.RING;
@@ -167,12 +186,14 @@ public record PortalPattern(Form form, List<Point> points, int parameter) {
     }
 
     public Shape2D reshape(Shape2D current) {
+        if (path != null && current instanceof PenShape pen) return shape(pen.domain());
         if (form == Form.FRAMELESS && current instanceof FramelessShape door)
             return new FramelessShape(door.bounds(), parameter, door.centered(), door.mounted(), door.exitMounted());
         return shape(current.bounds());
     }
 
     public Shape2D shape(Rect2D box) {
+        if (path != null) return new PenShape(path, box);
         double u = box.width() * .5, v = box.height() * .5;
         if (form == Form.RECTANGLE) return new RectShape(box);
         if (form == Form.FRAMELESS) return new FramelessShape(box, parameter, true, false, false);
@@ -216,6 +237,15 @@ public record PortalPattern(Form form, List<Point> points, int parameter) {
     }
 
     public void write(ByteBuf buffer) {
+        if (path != null) {
+            buffer.writeByte(PEN);
+            try {
+                path.write(new ByteBufOutputStream(buffer));
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+            return;
+        }
         buffer.writeByte(form.ordinal());
         if (form.initial() != 0) buffer.writeShort(parameter);
         for (var point : points) buffer.writeByte(point.u)
@@ -227,8 +257,17 @@ public record PortalPattern(Form form, List<Point> points, int parameter) {
      */
     public static PortalPattern read(ByteBuf buffer) {
         int size = buffer.readableBytes();
-        if (size < 1 || size > 1 + MAX_POINTS * 2 || (size & 1) == 0) return null;
+        if (size < 1 || size > MAX_BYTES) return null;
         int id = buffer.readUnsignedByte();
+        if (id == PEN) {
+            try {
+                var path = PenPath.read(new ByteBufInputStream(buffer));
+                return buffer.isReadable() ? null : pen(path);
+            } catch (IOException | IllegalArgumentException | IndexOutOfBoundsException invalid) {
+                return null;
+            }
+        }
+        if (size > 1 + MAX_POINTS * 2 || (size & 1) == 0) return null;
         var forms = Form.values();
         if (id >= forms.length) return null;
         if (forms[id].initial() != 0) {

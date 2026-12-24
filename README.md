@@ -39,7 +39,9 @@ When the tuner has no pending action, **sneak + left-click** to cycle modes. The
 
 Sneak + scroll changes snapping. For fine snapping outside Quick mode, enter a denominator from 3 to 64 in the Tool page's `1/` field. Sneak + scroll then changes the denominator. For placement adjustments, Ctrl + middle-click cycles Move, Rotate and Scale. Alt + scroll selects a handle, Ctrl + scroll adjusts it and sneaking gives smaller steps.
 
-- **Shapes & Borders**: Choose from `rectangle`, `ellipse`, `arch`, `diamond`, `octagon`, `ring` (e.g. `ring=45`), curved `arc` (e.g. `arc=120` or `arc=-120`), closed `cylinder`, or hand-drawn polygons (up to 32 points). Configure borders with `auto`, `off`, `outline`, or `ember`.
+- **Shapes & Borders** include `rectangle`, `ellipse`, `arch`, `diamond`, `octagon`, `ring` (e.g. `ring=45`), curved `arc` (e.g. `arc=120` or `arc=-120`) and closed `cylinder`. Configure borders with `auto`, `off`, `outline` or `ember`.
+- **Pen** is in the tuner's shape editor. Click to draw straight segments, drag to draw cubic Bézier curves, click a segment to insert an anchor, and click the first anchor to close. Ctrl-drag an anchor or handle. Shift constrains angles to 45° steps. Alt-click an anchor to make a corner, Alt-drag it to restore both handles, or Alt-drag one handle to adjust it independently.
+- **Intersecting paths** share a budget of 32 anchors. Press `N` after closing a contour to draw another opening or a hole. Paths can touch at an anchor. Press `F` to switch between even-odd fill (default, double overlaps are empty) and nonzero fill (same-direction overlaps remain open). Right-click an anchor to remove it. Use `Ctrl+Z` to undo and `P` to preview in the world when enabled.
 - **Undo**: `/ipr undo` reverts your latest custom portal change (including deletion), storing up to 12 steps per player per server session.
 
 #### Portal Command Stick (`/ipr stick`)

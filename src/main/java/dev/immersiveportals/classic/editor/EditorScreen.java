@@ -395,7 +395,7 @@ public class EditorScreen extends GuiScreen {
                 37,
                 "shape",
                 chosen ? MINT : AQUA,
-                text(form.key()),
+                text(form == Form.CUSTOM ? "shape.penHint" : form.key()),
                 () -> canvas.select(form));
             button.displayString = text(form.key());
             button.active = chosen;
@@ -404,8 +404,18 @@ public class EditorScreen extends GuiScreen {
         if (current == Form.ARC || current == Form.CYLINDER) {
             button(x0 + 180, 142, 40, "flip", GOLD, text("shape.rotate"), canvas::flip);
         } else if (current == Form.CUSTOM) {
-            button(x0 + 198, 142, 40, "undoPoint", GOLD, text("shape.pointsHint"), canvas::undo).enabled = canvas
+            button(x0 + 162, 137, 37, "newPath", AQUA, text("shape.newPathHint"), canvas::newContour).enabled = canvas
+                .canNewContour();
+            button(x0 + 201, 137, 37, "undoPoint", GOLD, text("shape.pointsHint"), canvas::undo).enabled = canvas
                 .canUndo();
+            button(
+                x0 + 162,
+                157,
+                76,
+                canvas.evenOdd() ? "evenOdd" : "nonZero",
+                MINT,
+                text("shape.fillHint"),
+                canvas::toggleFill).active = canvas.evenOdd();
         }
         if (current == Form.RING || current == Form.ARC || current == Form.FRAMELESS) {
             button(x0 + 162, 142, 16, "minus", AQUA, null, () -> canvas.adjust(-1, isShiftKeyDown()));
@@ -657,6 +667,15 @@ public class EditorScreen extends GuiScreen {
 
     private boolean validSize() {
         double largest = PortalGroup.MAX_SIZE / Math.max(1, scale);
+        if (page == Page.SHAPE && canvas != null && canvas.preview() != null) {
+            var bounds = canvas.preview()
+                .bounds();
+            if (bounds.width() < PortalEdit.MIN_SIZE || bounds.height() < PortalEdit.MIN_SIZE
+                || bounds.width() > largest
+                || bounds.height() > largest
+                || Math.abs(bounds.centerU()) > PortalGroup.MAX_SIZE
+                || Math.abs(bounds.centerV()) > PortalGroup.MAX_SIZE) return false;
+        }
         return portalWidth >= PortalEdit.MIN_SIZE && portalWidth <= largest
             && portalHeight >= PortalEdit.MIN_SIZE
             && portalHeight <= largest;
@@ -783,8 +802,20 @@ public class EditorScreen extends GuiScreen {
             controls();
             return;
         }
-        if (focused() instanceof ShapeCanvas editor && editor.keyPressed(keyCode, isShiftKeyDown(), isCtrlKeyDown())) {
+        boolean pen = page == Page.SHAPE && canvas != null && canvas.selected() == Form.CUSTOM;
+        if (pen && !isCtrlKeyDown() && (keyCode == Keyboard.KEY_N || keyCode == Keyboard.KEY_F)) {
+            if (!Keyboard.isRepeatEvent()) {
+                if (keyCode == Keyboard.KEY_F) canvas.toggleFill();
+                else canvas.newContour();
+                controls();
+            }
+            return;
+        }
+        if (page == Page.SHAPE && canvas != null
+            && (focused() == canvas || pen && focus < 0)
+            && canvas.keyPressed(keyCode, isShiftKeyDown(), isCtrlKeyDown())) {
             controls();
+            focus(traversal.indexOf(canvas));
             return;
         }
         if ((enter || keyCode == Keyboard.KEY_SPACE) && !Keyboard.isRepeatEvent()
@@ -901,10 +932,12 @@ public class EditorScreen extends GuiScreen {
     protected void mouseClickMove(int x, int y, int button, long elapsed) {
         if (worldDraft != null) return;
         if (page == Page.SHAPE && canvas != null && button == 0) {
-            boolean valid = canvas.draft() != null;
+            boolean valid = canvas.draft() != null && validSize();
             boolean undo = canvas.canUndo();
+            boolean newContour = canvas.canNewContour();
             if (canvas.drag(x - left - SIDEBAR - 8, y - top - 36)) {
-                if (valid == (canvas.draft() == null) || undo != canvas.canUndo()) controls();
+                if (valid != (canvas.draft() != null && validSize()) || undo != canvas.canUndo()
+                    || newContour != canvas.canNewContour()) controls();
                 return;
             }
         }
@@ -1079,8 +1112,16 @@ public class EditorScreen extends GuiScreen {
             fontRendererObj.drawString(value, left + x0 + 200 - w / 2, top + 164, TEXT_DARK);
             return;
         }
-        if (current == Form.CUSTOM && canvas != null) {
-            label(canvas.count() + " / " + PortalPattern.MAX_POINTS, x0 + 162, 164, 72, GOLD_DARK);
+        if (current == Form.CUSTOM && !keyboard) {
+            boolean invalid = !canvas.drawing() && canvas.count() > 0 && (canvas.preview() == null || !validSize());
+            String hint = invalid ? "shape.invalid"
+                : canvas.drawing() ? "shape.closePath" : canvas.count() == 0 ? "shape.draw" : "shape.editPath";
+            label(
+                canvas.count() + "/" + PortalPattern.MAX_POINTS + "  " + text(hint),
+                x0,
+                164,
+                158,
+                invalid ? DANGER_DARK : TEXT_DARK);
         }
     }
 

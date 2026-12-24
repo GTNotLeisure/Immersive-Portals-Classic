@@ -15,6 +15,8 @@ import java.util.UUID;
 import dev.immersiveportals.classic.core.geom.AnnulusShape;
 import dev.immersiveportals.classic.core.geom.CylinderShape;
 import dev.immersiveportals.classic.core.geom.FramelessShape;
+import dev.immersiveportals.classic.core.geom.PenPath;
+import dev.immersiveportals.classic.core.geom.PenShape;
 import dev.immersiveportals.classic.core.geom.PolygonShape;
 import dev.immersiveportals.classic.core.geom.Rect2D;
 import dev.immersiveportals.classic.core.geom.RectShape;
@@ -36,6 +38,7 @@ public class PortalSpecCodec {
     private static final int SHAPE_ANNULUS = 3;
     private static final int SHAPE_CYLINDER = 4;
     private static final int SHAPE_FRAMELESS = 5;
+    private static final int SHAPE_PEN = 6;
 
     private PortalSpecCodec() {}
 
@@ -217,6 +220,11 @@ public class PortalSpecCodec {
             out.writeBoolean(opening.centered());
             out.writeBoolean(opening.mounted());
             out.writeBoolean(opening.exitMounted());
+        } else if (shape instanceof PenShape pen) {
+            out.writeByte(SHAPE_PEN);
+            writeRect(out, pen.domain());
+            pen.path()
+                .write(out);
         } else if (shape instanceof PolygonShape p) {
             out.writeByte(SHAPE_POLYGON);
             double[] c = p.coordinates();
@@ -254,6 +262,10 @@ public class PortalSpecCodec {
                     in.readBoolean(),
                     in.readBoolean(),
                     in.readBoolean());
+            case SHAPE_PEN: {
+                var domain = readRect(in);
+                return new PenShape(PenPath.read(in), domain);
+            }
             case SHAPE_POLYGON: {
                 int n = in.readInt();
                 checkCount(n, 3);

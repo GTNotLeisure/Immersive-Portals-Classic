@@ -11,6 +11,7 @@ import java.util.WeakHashMap;
 import dev.immersiveportals.classic.core.geom.AnnulusShape;
 import dev.immersiveportals.classic.core.geom.CylinderShape;
 import dev.immersiveportals.classic.core.geom.FramelessShape;
+import dev.immersiveportals.classic.core.geom.PenShape;
 import dev.immersiveportals.classic.core.geom.PolygonShape;
 import dev.immersiveportals.classic.core.geom.RectUnionShape;
 import dev.immersiveportals.classic.core.geom.Shape2D;
@@ -48,6 +49,16 @@ public record PortalOutline(List<Segment> segments, double length) {
             else path.lineTo(bounds.maxU(), bounds.maxV());
             for (int i = n - 1; i >= 0; i--) path.lineTo(bounds.minU() + bounds.width() * i / n, bounds.maxV());
             if (!cylinder.closed()) path.closePath();
+        } else if (shape instanceof PenShape pen) {
+            for (var contour : pen.contours()) {
+                var start = contour.get(0);
+                path.moveTo(start.u(), start.v());
+                for (int i = 1; i < contour.size(); i++) {
+                    var point = contour.get(i);
+                    path.lineTo(point.u(), point.v());
+                }
+                path.closePath();
+            }
         } else if (shape instanceof PolygonShape polygon) {
             contour(path, polygon.coordinates());
         } else if (shape instanceof RectUnionShape union) {

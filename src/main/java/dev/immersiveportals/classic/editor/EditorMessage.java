@@ -261,7 +261,7 @@ public class EditorMessage implements IMessage {
             case CANCEL, UNDO -> 0;
             case MOVE -> 21;
             case DELETE, INFO -> 20;
-            case UPDATE -> Math.max(62, Math.min(63 + PortalPattern.MAX_POINTS * 2, in.readableBytes()));
+            case UPDATE -> Math.max(62, Math.min(62 + PortalPattern.MAX_BYTES, in.readableBytes()));
         };
         if (in.readableBytes() != expected) return;
         if (request == Action.PLACE) {

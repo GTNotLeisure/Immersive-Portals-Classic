@@ -10,6 +10,7 @@ import dev.immersiveportals.classic.core.geom.AnnulusShape;
 import dev.immersiveportals.classic.core.geom.ConvexSection;
 import dev.immersiveportals.classic.core.geom.CylinderShape;
 import dev.immersiveportals.classic.core.geom.FramelessShape;
+import dev.immersiveportals.classic.core.geom.PenShape;
 import dev.immersiveportals.classic.core.geom.PolygonShape;
 import dev.immersiveportals.classic.core.geom.Rect2D;
 import dev.immersiveportals.classic.core.geom.RectUnionShape;
@@ -369,6 +370,17 @@ public class BlockPassage {
             append(
                 outline,
                 shape instanceof PolygonShape polygon ? polygon.coordinates() : ((FramelessShape) shape).contour());
+        } else if (shape instanceof PenShape pen) {
+            outline.setWindingRule(Path2D.WIND_EVEN_ODD);
+            for (var contour : pen.contours()) {
+                var start = contour.get(0);
+                outline.moveTo(start.u(), start.v());
+                for (int i = 1; i < contour.size(); i++) {
+                    var point = contour.get(i);
+                    outline.lineTo(point.u(), point.v());
+                }
+                outline.closePath();
+            }
         } else if (shape instanceof AnnulusShape ring) {
             outline.setWindingRule(Path2D.WIND_EVEN_ODD);
             append(outline, ring.contour(false));

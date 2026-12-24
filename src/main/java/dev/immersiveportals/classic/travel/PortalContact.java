@@ -17,6 +17,7 @@ import com.google.common.collect.MapMaker;
 import dev.immersiveportals.classic.api.PortalFace;
 import dev.immersiveportals.classic.core.geom.AnnulusShape;
 import dev.immersiveportals.classic.core.geom.FramelessShape;
+import dev.immersiveportals.classic.core.geom.PenShape;
 import dev.immersiveportals.classic.core.geom.PolygonShape;
 import dev.immersiveportals.classic.core.geom.RectShape;
 import dev.immersiveportals.classic.core.geom.RectUnionShape;
@@ -191,6 +192,7 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
     private static boolean wallShape(PortalSnapshot portal) {
         return portal.shape() instanceof RectShape || portal.shape() instanceof AnnulusShape
             || portal.shape() instanceof FramelessShape
+            || portal.shape() instanceof PenShape
             || portal.shape() instanceof PolygonShape
             || portal.shape() instanceof RectUnionShape
             || portal.curved();
@@ -412,7 +414,8 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
             double dy = Math.abs(across.dot(axisV)) * u + Math.abs(along.dot(axisV)) * v;
             return rect.contains(x - dx, y - dy) && rect.contains(x + dx, y + dy);
         }
-        if (portal.shape() instanceof PolygonShape || portal.shape() instanceof RectUnionShape) {
+        if (portal.shape() instanceof PenShape || portal.shape() instanceof PolygonShape
+            || portal.shape() instanceof RectUnionShape) {
             // Work near the frame origin. Transforming each world corner separately can open a false seam far out.
             var origin = exit ? reverse.applyVector(center.sub(portal.exitOrigin()))
                 : center.sub(
@@ -479,8 +482,8 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
     }
 
     private static boolean needsOutline(Shape2D shape) {
-        return shape instanceof PolygonShape polygon ? !polygon.isConvex()
-            : shape instanceof RectUnionShape union && !union.isRectangular();
+        return shape instanceof PenShape || shape instanceof PolygonShape polygon && !polygon.isConvex()
+            || shape instanceof RectUnionShape union && !union.isRectangular();
     }
 
     private static boolean covered(Shape2D shape, Path2D body) {

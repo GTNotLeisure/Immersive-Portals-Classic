@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import java.util.WeakHashMap;
 
 import dev.immersiveportals.classic.core.geom.CylinderShape;
+import dev.immersiveportals.classic.core.geom.PenShape;
 import dev.immersiveportals.classic.core.geom.PolygonShape;
 import dev.immersiveportals.classic.core.geom.Rect2D;
 import dev.immersiveportals.classic.core.geom.RectUnionShape;
@@ -83,7 +84,11 @@ public class PortalBodyClip {
             }
             cells.add(new Part(false, triangle));
         }
-        if (shape instanceof PolygonShape polygon) {
+        if (shape instanceof PenShape pen) {
+            double[] xy = evenOddLoop(pen);
+            if (xy.length <= COORDINATES) outlines.add(new Part(false, xy));
+            else polygon = xy;
+        } else if (shape instanceof PolygonShape polygon) {
             double[] xy = polygon.coordinates();
             if (xy.length <= COORDINATES) outlines.add(new Part(false, xy));
             else {
@@ -94,6 +99,30 @@ public class PortalBodyClip {
         }
         if (outlines.isEmpty()) combineTriangles();
         combineCells();
+    }
+
+    private static double[] evenOddLoop(PenShape pen) {
+        var contours = pen.contours();
+        int size = 4 * (contours.size() - 1);
+        for (var contour : contours) size += 2 * contour.size();
+        var xy = new double[size];
+        int i = 0;
+        for (var contour : contours) {
+            if (i > 0) {
+                xy[i++] = xy[0];
+                xy[i++] = xy[1];
+            }
+            int start = i;
+            for (var point : contour) {
+                xy[i++] = point.u();
+                xy[i++] = point.v();
+            }
+            if (start > 0) {
+                xy[i++] = xy[start];
+                xy[i++] = xy[start + 1];
+            }
+        }
+        return xy;
     }
 
     public List<Part> parts(boolean shader) {
