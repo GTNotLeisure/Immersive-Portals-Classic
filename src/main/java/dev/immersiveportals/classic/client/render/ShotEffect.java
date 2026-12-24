@@ -9,7 +9,6 @@ import dev.immersiveportals.classic.core.math.Quat;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.frameless.DoorEffect.Event;
 import dev.immersiveportals.classic.frameless.DoorEffect.Phase;
-import dev.immersiveportals.classic.frameless.DoorSite;
 
 public class ShotEffect {
 
@@ -33,16 +32,12 @@ public class ShotEffect {
         impact = this.start + shot.flight()
             .duration() * .05;
         second = shot.phase() == Phase.SECOND;
-        var normal = DoorSite.axis(
-            shot.site()
-                .face());
-        var up = DoorSite.axis(
-            shot.site()
-                .up());
+        var frame = shot.site()
+            .frame(shot.settings(), shot.centered());
         var point = shot.flight()
             .impact()
-            .addScaled(normal, .132);
-        contact = new Frame3D(point, up.cross(normal), up);
+            .addScaled(frame.normal(), .132);
+        contact = frame.movedTo(point);
     }
 
     public int dimension() {

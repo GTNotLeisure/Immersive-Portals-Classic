@@ -34,13 +34,17 @@ import dev.immersiveportals.classic.client.render.PortalRenderer;
 import dev.immersiveportals.classic.config.PortalConfig;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.editor.DoorScreen;
+import dev.immersiveportals.classic.editor.DoorToolScreen;
 import dev.immersiveportals.classic.editor.EditorAccess;
 import dev.immersiveportals.classic.editor.EditorStyle;
 import dev.immersiveportals.classic.editor.PlacementSpace;
+import dev.immersiveportals.classic.editor.PortalReport;
 import dev.immersiveportals.classic.editor.ToolScroll;
+import dev.immersiveportals.classic.editor.WandState;
 import dev.immersiveportals.classic.frameless.DoorAim;
 import dev.immersiveportals.classic.frameless.DoorFootprint;
 import dev.immersiveportals.classic.frameless.DoorPanel;
+import dev.immersiveportals.classic.frameless.DoorPlacement;
 import dev.immersiveportals.classic.frameless.DoorReply.Status;
 import dev.immersiveportals.classic.frameless.DoorRequest;
 import dev.immersiveportals.classic.frameless.DoorRequest.Action;
@@ -164,7 +168,7 @@ public class DoorControls extends Gui {
         INSTANCE.syncWorld(mc);
         if (INSTANCE.pressed || INSTANCE.activeKind != kind || !EditorAccess.allowed()) return;
         Action action = switch (kind) {
-            case ANCHOR -> Action.OPEN;
+            case ANCHOR -> sneak ? Action.CLEAR : Action.OPEN;
             case TUNER -> sneak ? Action.SELECT : Action.OPEN;
             case LAUNCHER -> sneak ? Action.CLEAR : Action.FIRE;
         };
@@ -178,8 +182,8 @@ public class DoorControls extends Gui {
             INSTANCE.awaiting = FormationEffects.time() + 3;
             if (kind == Kind.ANCHOR) {
                 var tool = DoorTool.held(player);
-                INSTANCE.frozen = DoorAim.anchor(player, tool.settings(player.getHeldItem()))
-                    .site();
+                var aim = DoorAim.anchor(player, tool.settings(player.getHeldItem()));
+                INSTANCE.frozen = aim == null ? null : aim.site();
             }
         }
         INSTANCE.launcher.clear();
@@ -226,7 +230,8 @@ public class DoorControls extends Gui {
             if (INSTANCE.openingRequest != token) return;
             INSTANCE.endRequest();
         }
-        INSTANCE.notice(text(result.key()));
+        INSTANCE.notice(
+            text(result == Status.MISSING && INSTANCE.activeKind == Kind.ANCHOR ? "anchor.empty" : result.key()));
     }
 
     private void endRequest() {
@@ -261,13 +266,30 @@ public class DoorControls extends Gui {
             : DoorTool.launcherRange(stack);
     }
 
-    private void clearLauncher(EntityPlayer player) {
-        if (!EditorAccess.allowed()) return;
-        launcher.clear();
-        traced = false;
-        PortalNetwork.sendToServer(
-            new DoorRequest(Action.CLEAR, player.inventory.currentItem, 0, 0, DoorSettings.LAUNCHER, null));
-        player.swingItem();
+    private boolean hasSettings() {
+        return activeKind == Kind.ANCHOR || activeKind == Kind.LAUNCHER;
+    }
+
+    private void openSettings(Minecraft mc) {
+        if (!EditorAccess.allowed()) {
+            notice(text("projector.denied"));
+            return;
+        }
+        endRequest();
+        mc.displayGuiScreen(new DoorToolScreen(mc.thePlayer.getHeldItem()));
+    }
+
+    public static void configure(int grid, DoorSettings settings, int range) {
+        configure(grid, settings, range, DoorPlacement.SURFACE);
+    }
+
+    public static void configure(int grid, DoorSettings settings, int range, DoorPlacement placement) {
+        var mc = Minecraft.getMinecraft();
+        INSTANCE.syncWorld(mc);
+        if (!INSTANCE.hasSettings() || !EditorAccess.allowed()) return;
+        INSTANCE.resetPrediction();
+        INSTANCE.invalidatePlacement();
+        PortalNetwork.sendToServer(new DoorRequest(INSTANCE.slot, grid, settings, range, placement));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -279,9 +301,9 @@ public class DoorControls extends Gui {
             || mc.currentScreen != null
             || key != mc.gameSettings.keyBindAttack.getKeyCode()) return;
         syncWorld(mc);
-        if (activeKind != Kind.LAUNCHER || !mc.gameSettings.keyBindAttack.isPressed()) return;
+        if (!hasSettings() || !mc.gameSettings.keyBindAttack.isPressed()) return;
         KeyBinding.setKeyBindState(key, false);
-        if (!Keyboard.isRepeatEvent()) clearLauncher(mc.thePlayer);
+        if (!Keyboard.isRepeatEvent()) openSettings(mc);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -289,17 +311,17 @@ public class DoorControls extends Gui {
         if (event.button < 0 && event.dwheel == 0) return;
         var mc = Minecraft.getMinecraft();
         syncWorld(mc);
-        if (activeKind != Kind.LAUNCHER || !mc.inGameHasFocus || mc.currentScreen != null) {
+        if (!hasSettings() || !mc.inGameHasFocus || mc.currentScreen != null) {
             scroll.clear();
             return;
         }
         var player = mc.thePlayer;
         if (event.button >= 0 && event.button - 100 == mc.gameSettings.keyBindAttack.getKeyCode()) {
             event.setCanceled(true);
-            if (event.buttonstate) clearLauncher(player);
+            if (event.buttonstate) openSettings(mc);
             return;
         }
-        if (event.dwheel == 0 || !EditorAccess.allowed()) return;
+        if (activeKind != Kind.LAUNCHER || event.dwheel == 0 || !EditorAccess.allowed()) return;
         if (!Keyboard.isKeyDown(Keyboard.KEY_LMENU) && !Keyboard.isKeyDown(Keyboard.KEY_RMENU)) {
             scroll.clear();
             return;
@@ -486,14 +508,16 @@ public class DoorControls extends Gui {
         }
         var settings = tool.settings(player.getHeldItem());
         if (frozen != null && frozen.dimension() != player.dimension) frozen = null;
-        if (aimTick != player.ticksExisted || anchorAim == null || anchorAim.dimension() != player.dimension) {
-            anchorAim = DoorAim.anchor(player, settings)
-                .site();
+        if (frozen == null && (aimTick != player.ticksExisted || anchorAim == null
+            || anchorAim.dimension() != player.dimension
+            || anchorAim.floating())) {
+            var aim = DoorAim.anchor(player, settings);
+            anchorAim = aim == null ? null : aim.site();
             aimTick = player.ticksExisted;
         }
         var site = frozen == null ? anchorAim : frozen;
         return site == null || site.dimension() != player.dimension ? null
-            : inspect(mc, site, settings, site.horizontal(), null);
+            : inspect(mc, site, settings, DoorSite.centered(site, null), null);
     }
 
     public static void renderThrough(Minecraft mc, float partialTicks, Vec3D eye) {
@@ -528,13 +552,6 @@ public class DoorControls extends Gui {
         preview.render(mc, partialTicks, guide, eye, viewDimension, guide == null ? null : impact);
     }
 
-    private String landingStatus(DoorPreview.Target guide) {
-        if (guide == null || guide.space()
-            .unknown()) return text("space.unchecked");
-        if (launcher.searching()) return text("launcher.searching");
-        return guide.status();
-    }
-
     @SubscribeEvent
     public void hud(RenderGameOverlayEvent.Post event) {
         if (event.type != RenderGameOverlayEvent.ElementType.ALL || !PortalConfig.editorHud) return;
@@ -545,42 +562,45 @@ public class DoorControls extends Gui {
         var tool = DoorTool.held(mc.thePlayer);
         if (tool == null || tool.kind() == Kind.TUNER) return;
         var guide = current(mc);
+        boolean isLauncher = tool.kind() == Kind.LAUNCHER;
         boolean blocked = guide != null && (guide.blocked() || !guide.space()
             .clear());
-        boolean checking = tool.kind() == Kind.LAUNCHER && (guide == null || guide.space()
-            .unknown() || launcher.searching());
-        String primary = null;
+        boolean unknown = guide == null || guide.space()
+            .unknown();
+        boolean checking = unknown || isLauncher && launcher.searching();
+        String primary;
         String secondary = null;
-        if (!EditorAccess.allowed() && tool.kind() != Kind.TUNER) {
+        if (!EditorAccess.allowed()) {
             primary = text("ui.readOnly");
             secondary = text("projector.denied");
         } else if (toast != null && FormationEffects.time() < expires) {
             primary = toast;
-        } else if (tool.kind() == Kind.LAUNCHER) {
+        } else {
             var stack = mc.thePlayer.getHeldItem();
-            var settings = launcherSettings(stack);
-            primary = text("projector.size", settings.width(), settings.height()) + "  ·  "
-                + text("launcher.range", launcherRange(stack))
-                + "  ·  "
-                + landingStatus(guide);
+            var settings = isLauncher ? launcherSettings(stack) : tool.settings(stack);
+            int range = isLauncher ? launcherRange(stack) : 0;
+            primary = text("projector.size", settings.width(), settings.height());
+            if (isLauncher) primary += "  ·  " + text("launcher.range", range);
+            String status = unknown ? text("space.unchecked") : checking ? text("launcher.searching") : guide.status();
+            int grid = DoorTool.grid(stack);
+            primary += "  ·  " + status + "  ·  " + text("tool.snap", text(WandState.snapKey(grid), grid));
+            var placement = DoorTool.floating(stack);
+            if (placement.enabled()) {
+                double distance = isLauncher ? Math.min(placement.distance(), range) : placement.distance();
+                primary += "  ·  " + text("tool.distance") + " " + PortalReport.number(distance);
+            }
             var saved = DoorTool.savedSite(stack);
-            if (guide != null && launcher.shifted()) {
+            if (isLauncher && guide != null && launcher.shifted()) {
                 var site = guide.site();
                 secondary = text("launcher.landing", site.dimension(), site.x(), site.y(), site.z());
-            } else secondary = saved != null
-                ? text("shot.from", saved.dimension(), saved.x(), saved.y(), saved.z()) + "  ·  " + text("shot.exit")
-                : text("launcher.hud");
-        } else if (guide != null) {
-            primary = text(
-                "projector.size",
-                guide.settings()
-                    .width(),
-                guide.settings()
-                    .height())
-                + "   "
-                + guide.status();
+            } else if (saved != null) {
+                secondary = text("shot.from", saved.dimension(), saved.x(), saved.y(), saved.z()) + "  ·  "
+                    + text("shot.exit");
+            } else {
+                secondary = isLauncher ? text("launcher.hud")
+                    : text("anchor.hudUse") + "  ·  " + text("anchor.hudClear");
+            }
         }
-        if (primary == null) return;
         var font = mc.fontRenderer;
         int cx = event.resolution.getScaledWidth() / 2;
         int maxW = Math.min(360, event.resolution.getScaledWidth() - 24);

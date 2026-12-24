@@ -40,7 +40,12 @@ public class FormationEffects {
     private static long lastFrame;
     private static Opening request;
 
-    private record Key(UUID id, DoorSite site) {}
+    private record Key(UUID id, int dimension, Vec3D base) {
+
+        private Key(UUID id, DoorSite site) {
+            this(id, site.dimension(), site.base());
+        }
+    }
 
     private static class Opening {
 
@@ -330,6 +335,7 @@ public class FormationEffects {
             return;
         }
         var previous = DOORS.get(key);
+        if (previous != null && previous.event.phase() == Phase.CLOSE && event.phase() == Phase.CLOSE) return;
         if (previous != null && event.phase() == Phase.WAIT && previous.event.equals(event)) {
             previous.refreshed = time;
             previous.reserve(true);

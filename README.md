@@ -46,8 +46,14 @@ Sneak + scroll changes snapping. For fine snapping outside Quick mode, enter a d
 Sneak + right-click to cycle presets, then right-click to execute: inspect a portal, toggle teleportation / interaction / two-way / two-sided flags, run a block-passage probe, view server statistics, or list editable portal groups.
 
 #### Portal Anchor & Launcher (`/ipr anchor`, `/ipr launcher`)
-- **Portal Anchor**: Place free-standing or surface-mounted openings to another dimension or the current world with a live clearance preview and configuration panel.
-- **Portal Launcher** fires on right-click. Aim at two locations to link them, including through existing portals. The preview shows the landing site on walls, floors, ceilings or in open air. Each opening forms with a swirling effect and a glowing border. Left-click or sneak + right-click to clear.
+**Left-click to open settings** on either tool. Each item stores its own width, height and snap mode. Center is the default. Choose Free or Edge, or enter 3 to 64 after `1/` for a finer grid. Wall placement snaps along the wall and keeps the supporting height.
+
+Choose **Surface** to follow a wall, floor or ceiling. Choose **Floating** to place a portal along your line of sight. Set the distance (1–64 blocks) and adjust yaw, pitch and roll relative to your aim. A block in the way or a shorter launcher range limits the distance.
+
+Both tools show hints above the hotbar. The anchor has no separate side panel.
+
+- **Portal Anchor** opens a creation and pairing screen on right-click. It uses the tuner's visual style and lets you choose the destination dimension. To close a pair you opened with an anchor, aim at either end and **sneak + right-click** (Shift + right-click by default). Both ends close together. To clear a pending endpoint, aim into empty space and use the same shortcut.
+- **Portal Launcher** fires on right-click. Each shot sets its own orientation. Shoot a wall and then the floor or ceiling, or reverse the order. You can also aim through existing portals. The preview shows where each shot will land. Each opening forms with a swirling effect and a glowing border. Sneak + right-click clears the launcher's portals.
 
 With the launcher equipped, scrolling switches hotbar slots. Hold either **Alt** key to change launcher settings. The first shot locks the size until you finish or clear the pair. You can still adjust range.
 

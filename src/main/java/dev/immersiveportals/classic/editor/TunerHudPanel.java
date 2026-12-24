@@ -2,7 +2,6 @@ package dev.immersiveportals.classic.editor;
 
 import static dev.immersiveportals.classic.editor.EditorStyle.AQUA;
 import static dev.immersiveportals.classic.editor.EditorStyle.GOLD;
-import static dev.immersiveportals.classic.editor.EditorStyle.ICE;
 import static dev.immersiveportals.classic.editor.EditorStyle.MINT;
 import static dev.immersiveportals.classic.editor.EditorStyle.RED;
 import static dev.immersiveportals.classic.editor.EditorStyle.TEXT_DARK;
@@ -38,9 +37,9 @@ import dev.immersiveportals.classic.net.PortalNetwork;
 @SideOnly(Side.CLIENT)
 public class TunerHudPanel {
 
-    private static final int WIDTH = 178;
-    private static final int PAD = 6;
-    private static final int HEADER_H = 16;
+    private static final int WIDTH = EditorStyle.TOOL_WIDTH;
+    private static final int PAD = EditorStyle.TOOL_PAD;
+    private static final int HEADER_H = EditorStyle.TOOL_HEADER;
     private static final String[] AXES = { "X", "Y", "Z" };
     private static final String[] DIMENSIONS = { "W", "H", "WH" };
     private static final int[] AXIS_COLORS = { RED, MINT, AQUA };
@@ -81,6 +80,16 @@ public class TunerHudPanel {
 
     private TunerHudPanel() {}
 
+    private static int panelX(int screenW) {
+        int x = posX == Integer.MIN_VALUE ? screenW - WIDTH - 8 : posX;
+        return Math.max(4, Math.min(screenW - WIDTH - 4, x));
+    }
+
+    private static int panelY(int screenH, int height) {
+        int y = posY == Integer.MIN_VALUE ? Math.max(10, (screenH - height) / 2) : posY;
+        return Math.max(4, Math.min(screenH - height - 4, y));
+    }
+
     public static void draw(Minecraft mc, int screenW, int screenH, int mouseX, int mouseY, boolean interactive,
         WandPreview preview, PlacementSpace space) {
         if (mc.thePlayer == null || preview == null) return;
@@ -101,12 +110,8 @@ public class TunerHudPanel {
         height += 13;
         if (!EditorAccess.allowed()) height = HEADER_H + 36;
 
-        if (posX == Integer.MIN_VALUE || posY == Integer.MIN_VALUE) {
-            posX = screenW - WIDTH - 8;
-            posY = Math.max(10, (screenH - height) / 2);
-        }
-        posX = Math.max(4, Math.min(screenW - WIDTH - 4, posX));
-        posY = Math.max(4, Math.min(screenH - height - 4, posY));
+        posX = panelX(screenW);
+        posY = panelY(screenH, height);
         lastX = posX;
         lastY = posY;
         lastH = height;
@@ -127,13 +132,8 @@ public class TunerHudPanel {
 
         int x = posX;
         int y = posY;
-        EditorStyle.window(x, y, WIDTH, height);
         var font = mc.fontRenderer;
-
-        // Compact header bar
-        EditorStyle.divider(x + 4, y + HEADER_H, WIDTH - 8);
-        String title = (interactive ? ":: " : "") + text("tuner.hudTitle");
-        font.drawString(EditorStyle.fit(font, title, WIDTH - 46), x + PAD, y + 5, interactive ? 0xff1a4a7a : TEXT_DARK);
+        EditorStyle.toolPanel(font, x, y, height, text("tuner.hudTitle"), 34, interactive);
         button(
             mc,
             x + WIDTH - PAD - 30,
@@ -850,7 +850,7 @@ public class TunerHudPanel {
             && mc.fontRenderer.getStringWidth(label) > midW - 2) {
             display = label.substring(1);
         }
-        String fit = EditorStyle.fit(mc.fontRenderer, display, midW - 2);
+        String fit = EditorStyle.readout(mc.fontRenderer, midX, y, midW, 12, display);
         if (!fit.equals(label)) tip = label + "\n" + tip;
         button(
             mc,
@@ -882,8 +882,6 @@ public class TunerHudPanel {
             AQUA,
             tip,
             change == null ? null : () -> change.accept(1));
-        EditorStyle.well(midX, y, midW, 12);
-        mc.fontRenderer.drawStringWithShadow(fit, midX + (midW - mc.fontRenderer.getStringWidth(fit)) / 2, y + 2, ICE);
         if (interactive) {
             if (change != null) WHEEL_ZONES.add(new WheelZone(x, y, w, 12, change));
             if (mx >= midX && mx < midX + midW && my >= y && my < y + 12) hoverTip = tip;
@@ -894,12 +892,7 @@ public class TunerHudPanel {
         boolean interactive, boolean active, boolean danger, int accent, String tip, Runnable action) {
         boolean hover = interactive && mx >= x && mx < x + w && my >= y && my < y + h;
         if (hover && tip != null) hoverTip = tip;
-        EditorStyle.button(x, y, w, h, action != null, hover && action != null, active, accent);
-        String fit = EditorStyle.fit(mc.fontRenderer, label, w - 2);
-        int ink = action == null ? EditorStyle.MUTED
-            : danger ? (hover ? 0xffffaaaa : 0xffff7777) : (hover ? 0xffffffa0 : active ? 0xffffffff : 0xffe0e0e0);
-        mc.fontRenderer
-            .drawStringWithShadow(fit, x + (w - mc.fontRenderer.getStringWidth(fit)) / 2, y + (h - 8) / 2, ink);
+        EditorStyle.toolButton(mc.fontRenderer, x, y, w, h, label, action != null, hover, active, danger, accent);
         if (interactive && action != null) CONTROLS.add(new Control(x, y, w, h, action, tip));
     }
 }

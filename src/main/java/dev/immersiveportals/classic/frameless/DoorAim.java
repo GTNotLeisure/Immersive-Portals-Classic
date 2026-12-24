@@ -123,11 +123,29 @@ public record DoorAim(DoorSite site, Vec3D impact, MovingObjectPosition hit, Lis
         return MathHelper.floor_double(value);
     }
 
+    protected static DoorSite snap(DoorSite site, Vec3D point, int grid) {
+        if (grid == 2) return site;
+        double dx = WandGeometry.snap(point.x(), grid) - site.x() - .5;
+        double dz = WandGeometry.snap(point.z(), grid) - site.z() - .5;
+        return site.shifted(Math.max(-.5, Math.min(.5, dx)), Math.max(-.5, Math.min(.5, dz)));
+    }
+
     public static DoorAim anchor(EntityPlayer player, DoorSettings settings) {
+        int grid = DoorTool.grid(player.getHeldItem());
+        var place = DoorTool.floating(player.getHeldItem());
         var eye = PortalRay.eye(player);
         var ray = PortalRay.point(player.getLook(1))
             .normalized();
         var world = player.worldObj;
+        if (place.enabled()) {
+            var end = eye.addScaled(ray, place.distance());
+            var trace = LoadedRay.trace(world, eye, end);
+            if (!trace.complete()) return null;
+            var hit = trace.hit();
+            var impact = hit == null ? end : PortalRay.point(hit.hitVec);
+            var site = floating(place, player.dimension, impact, hit, ray, player.rotationYaw, grid);
+            return new DoorAim(site, impact, hit);
+        }
         var hit = LoadedRay.trace(world, eye, eye.addScaled(ray, 16))
             .hit();
         var forward = PortalAnchor.forward(player);
@@ -135,7 +153,8 @@ public record DoorAim(DoorSite site, Vec3D impact, MovingObjectPosition hit, Lis
         var side = hit == null ? ForgeDirection.UNKNOWN : ForgeDirection.getOrientation(hit.sideHit);
         int dimension = player.dimension;
         if (player.rotationPitch >= 25 && side == ForgeDirection.UP) {
-            var site = new DoorSite(dimension, hit.blockX, hit.blockY + 1, hit.blockZ, side, forward, true);
+            var floor = new DoorSite(dimension, hit.blockX, hit.blockY + 1, hit.blockZ, side, forward, true);
+            var site = snap(floor, impact, grid);
             double lead = site.base()
                 .sub(eye)
                 .dot(DoorSite.axis(forward));
@@ -143,27 +162,25 @@ public record DoorAim(DoorSite site, Vec3D impact, MovingObjectPosition hit, Lis
             return new DoorAim(site.offset(forward.offsetX * advance, 0, forward.offsetZ * advance), impact, hit);
         }
         if (player.rotationPitch <= -45) {
-            if (side == ForgeDirection.DOWN) return new DoorAim(
-                new DoorSite(dimension, hit.blockX, hit.blockY - 1, hit.blockZ, side, forward, true),
-                impact,
-                hit);
+            if (side == ForgeDirection.DOWN) {
+                var site = new DoorSite(dimension, hit.blockX, hit.blockY - 1, hit.blockZ, side, forward, true);
+                return new DoorAim(snap(site, impact, grid), impact, hit);
+            }
             if (hit == null || eye.distanceSquaredTo(impact) > 25) {
                 var cell = eye.addScaled(ray, 5);
-                return new DoorAim(
-                    new DoorSite(
-                        dimension,
-                        floor(cell.x()),
-                        floor(cell.y()) - 1,
-                        floor(cell.z()),
-                        ForgeDirection.DOWN,
-                        forward,
-                        true),
-                    cell,
-                    hit);
+                var site = new DoorSite(
+                    dimension,
+                    floor(cell.x()),
+                    floor(cell.y()) - 1,
+                    floor(cell.z()),
+                    ForgeDirection.DOWN,
+                    forward,
+                    true);
+                return new DoorAim(snap(site, cell, grid), cell, hit);
             }
         }
         if (side != ForgeDirection.UNKNOWN && side.offsetY == 0) {
-            var wall = wall(world, hit, side, settings);
+            var wall = wall(world, hit, side, settings, impact, grid);
             if (wall != null) return new DoorAim(wall, impact, hit);
         }
         int y = hit == null ? floor(player.boundingBox.minY) : hit.blockY + (side == ForgeDirection.UP ? 1 : 0);
@@ -172,12 +189,41 @@ public record DoorAim(DoorSite site, Vec3D impact, MovingObjectPosition hit, Lis
         var direction = new Vec3D(ray.x(), 0, ray.z()).normalized();
         if (direction == Vec3D.ZERO) direction = DoorSite.axis(forward);
         var point = eye.addScaled(direction, reach);
-        var site = upright(world, floor(point.x()), y, floor(point.z()), forward.getOpposite());
-        return new DoorAim(site, impact, hit);
+        var site = new DoorSite(
+            dimension,
+            floor(point.x()),
+            y,
+            floor(point.z()),
+            forward.getOpposite(),
+            ForgeDirection.UP,
+            false);
+        return new DoorAim(upright(world, snap(site, point, grid)), impact, hit);
+    }
+
+    private static DoorSite floating(DoorPlacement place, int dimension, Vec3D impact, MovingObjectPosition hit,
+        Vec3D look, float yaw, int grid) {
+        var center = hit == null ? impact : impact.addScaled(look, -.02);
+        var site = place.site(dimension, center, look, yaw, grid);
+        if (hit == null || grid == 0) return site;
+        var outward = DoorSite.axis(ForgeDirection.getOrientation(hit.sideHit));
+        if (site.base()
+            .sub(impact)
+            .dot(outward) > 1e-8) return site;
+        return place.site(
+            dimension,
+            site.base()
+                .addScaled(outward, grid == 2 ? 1 : 1.0 / grid),
+            look,
+            yaw,
+            grid);
     }
 
     public static DoorSite upright(World world, int x, int feet, int z, ForgeDirection face) {
-        var initial = new DoorSite(world.provider.dimensionId, x, feet, z, face, ForgeDirection.UP, false);
+        return upright(world, new DoorSite(world.provider.dimensionId, x, feet, z, face, ForgeDirection.UP, false));
+    }
+
+    private static DoorSite upright(World world, DoorSite initial) {
+        int x = initial.x(), feet = initial.y(), z = initial.z();
         for (int delta = 0; delta <= 4; delta++) {
             if (DoorSpace.standing(world, x, feet + delta, z)) return initial.offset(0, delta, 0);
             if (delta > 0 && DoorSpace.standing(world, x, feet - delta, z)) return initial.offset(0, -delta, 0);
@@ -185,13 +231,23 @@ public record DoorAim(DoorSite site, Vec3D impact, MovingObjectPosition hit, Lis
         return initial;
     }
 
-    private static DoorSite wall(World world, MovingObjectPosition hit, ForgeDirection side, DoorSettings settings) {
-        int x = hit.blockX + side.offsetX, z = hit.blockZ + side.offsetZ;
+    private static DoorSite wall(World world, MovingObjectPosition hit, ForgeDirection side, DoorSettings settings,
+        Vec3D impact, int grid) {
+        var initial = new DoorSite(
+            world.provider.dimensionId,
+            hit.blockX + side.offsetX,
+            hit.blockY,
+            hit.blockZ + side.offsetZ,
+            side,
+            ForgeDirection.UP,
+            true);
+        var target = snap(initial, impact, grid);
+        int x = target.x(), z = target.z();
         var boxes = new ArrayList<AxisAlignedBB>();
         for (int y = hit.blockY; y >= Math.max(1, hit.blockY - 12); y--) {
             if (!DoorSpace.clear(world, x, y, z, true, boxes)) break;
             if (!DoorSpace.sturdy(world, x, y - 1, z, ForgeDirection.UP)) continue;
-            var site = new DoorSite(world.provider.dimensionId, x, y, z, side, ForgeDirection.UP, true);
+            var site = target.offset(0, y - target.y(), 0);
             return DoorSpace.wall(world, site, settings) ? site : null;
         }
         return null;
@@ -208,7 +264,9 @@ public record DoorAim(DoorSite site, Vec3D impact, MovingObjectPosition hit, Lis
         var world = player.worldObj;
         var origin = eye;
         var look = dir;
+        var place = DoorTool.floating(player.getHeldItem());
         double remaining = DoorTool.limitRange(maxRange);
+        if (place.enabled()) remaining = Math.min(remaining, place.distance());
         var segments = new ArrayList<Segment>(4);
         MovingObjectPosition hit;
         Vec3D impact;
@@ -252,28 +310,36 @@ public record DoorAim(DoorSite site, Vec3D impact, MovingObjectPosition hit, Lis
                 if (world == null) return null;
             }
         }
-        var end = impact;
+        int grid = DoorTool.grid(player.getHeldItem());
+        if (place.enabled()) {
+            var site = floating(place, dim, impact, hit, look, player.rotationYaw, grid);
+            if (grid != 0 && !site.base()
+                .approxEquals(impact, 1e-8)) {
+                var snapped = LoadedRay.trace(world, origin, site.base());
+                if (!snapped.complete() || snapped.hit() != null) return null;
+            }
+            return new DoorAim(site, impact, hit, segments);
+        }
         var forward = cardinal(look);
         var side = hit == null ? ForgeDirection.UNKNOWN : ForgeDirection.getOrientation(hit.sideHit);
-        boolean standing = first != null && !first.mounted();
-        if (!standing && side.offsetY != 0) {
-            var site = new DoorSite(dim, hit.blockX, hit.blockY + side.offsetY, hit.blockZ, side, forward, true);
+        if (side.offsetY != 0) {
+            var plane = new DoorSite(dim, hit.blockX, hit.blockY + side.offsetY, hit.blockZ, side, forward, true);
+            var site = snap(plane, impact, grid);
             if (DoorSpace.flat(world, site, settings, true)) return new DoorAim(site, impact, hit, segments);
-        }
-        if (!standing && side != ForgeDirection.UNKNOWN && side.offsetY == 0) {
-            var wall = wall(world, hit, side, settings);
+        } else if (side != ForgeDirection.UNKNOWN) {
+            var wall = wall(world, hit, side, settings, impact, grid);
             if (wall != null) return new DoorAim(wall, impact, hit, segments);
         }
-        int x = hit == null ? floor(end.x()) : hit.blockX + side.offsetX;
-        int y = hit == null ? floor(end.y()) : hit.blockY + side.offsetY;
-        int z = hit == null ? floor(end.z()) : hit.blockZ + side.offsetZ;
-        double pitchDeg = -Math.toDegrees(Math.asin(Math.max(-1.0, Math.min(1.0, look.y()))));
-        if (!standing && (Math.abs(pitchDeg) >= 45 || first != null && first.mounted())) {
-            var normal = first != null && first.horizontal() ? first.face()
-                .getOpposite() : pitchDeg < 0 ? ForgeDirection.DOWN : ForgeDirection.UP;
-            return new DoorAim(new DoorSite(dim, x, y, z, normal, forward, true), impact, hit, segments);
+        int x = hit == null ? floor(impact.x()) : hit.blockX + side.offsetX;
+        int y = hit == null ? floor(impact.y()) : hit.blockY + side.offsetY;
+        int z = hit == null ? floor(impact.z()) : hit.blockZ + side.offsetZ;
+        if (Math.abs(look.y()) >= Math.sqrt(.5)) {
+            var normal = look.y() > 0 ? ForgeDirection.DOWN : ForgeDirection.UP;
+            var site = new DoorSite(dim, x, y, z, normal, forward, true);
+            return new DoorAim(snap(site, impact, grid), impact, hit, segments);
         }
-        return new DoorAim(upright(world, x, y, z, forward.getOpposite()), impact, hit, segments);
+        var site = new DoorSite(dim, x, y, z, forward.getOpposite(), ForgeDirection.UP, false);
+        return new DoorAim(upright(world, snap(site, impact, grid)), impact, hit, segments);
     }
 
     private static ForgeDirection cardinal(Vec3D dir) {

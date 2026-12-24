@@ -14,12 +14,16 @@ import org.lwjgl.opengl.GL11;
 import dev.immersiveportals.classic.client.ClientPortals;
 import dev.immersiveportals.classic.client.render.PreviewShell.Edge;
 import dev.immersiveportals.classic.client.render.PreviewShell.Tile;
+import dev.immersiveportals.classic.core.geom.FramelessShape;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.editor.EditorStyle;
 import dev.immersiveportals.classic.editor.PlacementPreview;
 import dev.immersiveportals.classic.editor.PlacementSpace;
+import dev.immersiveportals.classic.editor.WandGeometry.Opening;
+import dev.immersiveportals.classic.editor.WandGrid;
 import dev.immersiveportals.classic.frameless.DoorSettings;
 import dev.immersiveportals.classic.frameless.DoorSite;
+import dev.immersiveportals.classic.frameless.DoorTool;
 
 public class DoorPreview {
 
@@ -71,6 +75,13 @@ public class DoorPreview {
 
     public void render(Minecraft mc, float partialTicks, Target next, Vec3D portalEye, int viewDimension,
         Vec3D impact) {
+        if (next != null && next.site()
+            .floating()) {
+            if (target != null) clear();
+            if (next.site()
+                .dimension() == viewDimension) renderFloating(mc, partialTicks, next, portalEye);
+            return;
+        }
         if (next == null && target == null) return;
         seconds = FormationEffects.time();
         if (lastTime != seconds) {
@@ -112,6 +123,27 @@ public class DoorPreview {
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
                 drawTiles(guide, true);
             }
+        }
+    }
+
+    private void renderFloating(Minecraft mc, float partialTicks, Target next, Vec3D portalEye) {
+        var site = next.site();
+        var frame = site.frame(next.settings(), next.centered());
+        var shape = site.shape(next.settings(), next.centered(), false);
+        var opening = Opening.at(frame, shape);
+        int grid = DoorTool.grid(mc.thePlayer.getHeldItem());
+        int color = next.blocked() || !next.space()
+            .clear() ? EditorStyle.RED : ICE;
+        try (var guide = portalEye == null ? new WandGrid(mc, partialTicks, grid)
+            : new WandGrid(mc, partialTicks, grid, portalEye)) {
+            GL11.glDisable(GL11.GL_FOG);
+            guide.opening(opening, color, true);
+            guide.marker(frame.origin(), color, true);
+            var top = frame.origin()
+                .addScaled(frame.axisV(), shape.radiusV() * FramelessShape.ADMISSION);
+            guide.segment(top.addScaled(frame.axisV(), -.35), top, color);
+            guide.marker(top, color, false);
+            guide.obstructions(next.space());
         }
     }
 

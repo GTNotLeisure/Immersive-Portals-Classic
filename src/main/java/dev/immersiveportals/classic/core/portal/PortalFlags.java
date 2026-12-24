@@ -22,6 +22,8 @@ public class PortalFlags {
     public static final int FLIP_BACKFACE = 1 << 16;
     public static final int CLOSING = 1 << 17;
     public static final int END_FRAME = 1 << 18;
+    public static final int FLOATING_ENTRY = 1 << 19;
+    public static final int FLOATING_EXIT = 1 << 20;
 
     public static final int DEFAULTS = VISIBLE | TELEPORTABLE
         | INTERACTABLE

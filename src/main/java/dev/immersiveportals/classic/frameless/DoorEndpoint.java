@@ -40,9 +40,10 @@ public record DoorEndpoint(UUID id, UUID owner, DoorSite site, DoorSite other, D
     public PortalGroup group(PortalGroup previous) {
         if (other == null) throw new IllegalStateException("Unpaired portal");
         if (reverse) return opposite().group(previous);
-        var a = site.frame(settings, centered());
-        var b = other.frame(settings, centered());
-        var shape = site.shape(settings, centered(), other.mounted());
+        boolean centered = centered();
+        var a = site.frame(settings, centered);
+        var b = other.frame(settings, centered);
+        var shape = site.shape(settings, centered, other.mounted());
         var rotation = b.reversed()
             .orientation()
             .mul(
@@ -54,6 +55,8 @@ public record DoorEndpoint(UUID id, UUID owner, DoorSite site, DoorSite other, D
             : previous.primary()
                 .flags();
         if (personal) flags |= PortalFlags.PLAYER_SPECIFIC;
+        flags = PortalFlags.with(flags, PortalFlags.FLOATING_ENTRY, site.floating());
+        flags = PortalFlags.with(flags, PortalFlags.FLOATING_EXIT, other.floating());
         var spec = new PortalSpec(
             id,
             GroupRole.PRIMARY,
@@ -103,8 +106,13 @@ public record DoorEndpoint(UUID id, UUID owner, DoorSite site, DoorSite other, D
             spec.rotation()
                 .mul(spec.orientation()))
             .reversed();
-        var a = recover(group.dimension(), spec.frame(), door, settings);
-        var b = recover(Integer.parseInt(spec.targetDimension()), exitFrame, door.forExit(1), settings);
+        var a = recover(group.dimension(), spec.frame(), door, settings, spec.hasFlag(PortalFlags.FLOATING_ENTRY));
+        var b = recover(
+            Integer.parseInt(spec.targetDimension()),
+            exitFrame,
+            door.forExit(1),
+            settings,
+            spec.hasFlag(PortalFlags.FLOATING_EXIT));
         if (a == null || b == null || DoorSite.centered(a, b) != door.centered()) return null;
         var first = new DoorEndpoint(
             group.id(),
@@ -123,7 +131,13 @@ public record DoorEndpoint(UUID id, UUID owner, DoorSite site, DoorSite other, D
         return ForgeDirection.UNKNOWN;
     }
 
-    private static DoorSite recover(int dimension, Frame3D frame, FramelessShape shape, DoorSettings settings) {
+    private static DoorSite recover(int dimension, Frame3D frame, FramelessShape shape, DoorSettings settings,
+        boolean floating) {
+        if (floating) {
+            if (shape.mounted()) return null;
+            var site = DoorSite.floating(dimension, frame);
+            return site.valid() ? site : null;
+        }
         var face = direction(frame.normal());
         var up = direction(frame.axisV());
         if (face == ForgeDirection.UNKNOWN || up == ForgeDirection.UNKNOWN
@@ -132,14 +146,9 @@ public record DoorEndpoint(UUID id, UUID owner, DoorSite site, DoorSite other, D
         var base = frame.origin();
         if (face.offsetY == 0) base = base.add(0, .5 - settings.height() * (shape.centered() ? .50 : .42), 0);
         if (shape.mounted()) base = base.addScaled(DoorSite.axis(face), .5);
-        var site = new DoorSite(
-            dimension,
-            (int) Math.floor(base.x()),
-            (int) Math.floor(base.y()),
-            (int) Math.floor(base.z()),
-            face,
-            up,
-            shape.mounted());
+        int x = (int) Math.floor(base.x()), y = (int) Math.floor(base.y()), z = (int) Math.floor(base.z());
+        var site = new DoorSite(dimension, x, y, z, face, up, shape.mounted())
+            .shifted(base.x() - (x + .5), base.z() - (z + .5));
         return site.valid() && site.frame(settings, shape.centered())
             .approxEquals(frame, 1e-6) ? site : null;
     }

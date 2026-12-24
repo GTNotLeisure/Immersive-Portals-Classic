@@ -116,8 +116,16 @@ public class DoorServer {
             reply(player, Status.DENIED, request.token());
             return;
         }
+        if (request.action() == Action.CONFIGURE) {
+            tool.configure(player, request);
+            return;
+        }
         if (tool.kind() == Kind.LAUNCHER) {
             DoorFlights.handle(player, tool, request);
+            return;
+        }
+        if (tool.kind() == Kind.ANCHOR && request.action() == Action.CLEAR) {
+            clearAnchor(player);
             return;
         }
         if (request.action() == Action.OPEN || request.action() == Action.SELECT) {
@@ -140,6 +148,43 @@ public class DoorServer {
             default -> Status.DENIED;
         };
         if (result != Status.BUSY) finish(session, result);
+    }
+
+    private static void clearAnchor(EntityPlayerMP player) {
+        var registry = PortalRegistry.get(player.worldObj);
+        double range = DoorPlacement.MAX_DISTANCE + 1;
+        var hit = PortalAnchor
+            .select(player, registry.nearby(player.dimension, PortalAnchor.eye(player), range), false, range);
+        if (hit != null) {
+            var group = hit.group();
+            var target = DoorEndpoint.from(group, PortalAnchor.atExit(hit.role()));
+            if (target == null || target.launcher()
+                || !target.owner()
+                    .equals(player.getUniqueID())
+                || !registry.canEdit(player, group)) {
+                reply(player, Status.DENIED, 0);
+                return;
+            }
+            reply(player, closePair(player, target, group, false) ? Status.REMOVED : Status.CHANGED, 0);
+            return;
+        }
+        var stack = player.getHeldItem();
+        var id = DoorTool.selected(stack);
+        var ledger = DoorLedger.get(player.getServerForPlayer());
+        var door = id == null ? null : ledger.find(id);
+        if (door == null || door.launcher()
+            || !door.owner()
+                .equals(player.getUniqueID())
+            || !door.site()
+                .equals(DoorTool.savedSite(stack))) {
+            reply(player, Status.MISSING, 0);
+            return;
+        }
+        ledger.remove(door);
+        DoorTool.remember(stack, null);
+        changed(player);
+        DoorEffect.emit(door, Phase.FADE);
+        reply(player, Status.REMOVED, 0);
     }
 
     private static DoorEndpoint aimed(EntityPlayerMP player) {
@@ -210,6 +255,10 @@ public class DoorServer {
             site = door.site();
         } else {
             var aim = DoorAim.anchor(player, settings);
+            if (aim == null) {
+                reply(player, Status.UNLOADED, request);
+                return;
+            }
             if (!DoorAccess.allowAim(player, aim)) {
                 reply(player, Status.DENIED, request);
                 return;
@@ -392,13 +441,8 @@ public class DoorServer {
         if (partner != null) return commit(session, intent, partner.site(), partner);
         if (intent.destination() == panel.site()
             .dimension()) return panel.linked() ? Status.WORLD : commit(session, intent, null, null);
-        var source = DoorAccess.inspect(
-            session.player,
-            panel.site(),
-            settings,
-            panel.site()
-                .horizontal(),
-            panel.id());
+        var source = DoorAccess
+            .inspect(session.player, panel.site(), settings, DoorSite.centered(panel.site(), null), panel.id());
         if (source != Status.OK) return source;
         session.pending = intent;
         session.search = new DoorSearch(panel.site(), settings, intent.destination(), panel.id());
@@ -448,19 +492,25 @@ public class DoorServer {
         return true;
     }
 
+    private static boolean closePair(EntityPlayerMP player, DoorEndpoint door, PortalGroup group, boolean unlink) {
+        var registry = PortalRegistry.get(player.worldObj);
+        var ledger = DoorLedger.get(player.getServerForPlayer());
+        if (!ledger.publish(registry, group, null)) return false;
+        if (!unlink) EditHistory.record(player, group, null);
+        DoorEffect.linked(door, Phase.CLOSE, group);
+        DoorEffect.linked(door.opposite(), Phase.CLOSE, group);
+        return true;
+    }
+
     private static Status detach(Session session, boolean unlink) {
         var door = session.original;
         if (door == null || unlink && door.other() == null) return Status.CHANGED;
         var player = session.player;
-        var registry = PortalRegistry.get(player.worldObj);
         var ledger = DoorLedger.get(player.getServerForPlayer());
         if (!session.valid() || !door.owner()
             .equals(player.getUniqueID())) return Status.DENIED;
         if (session.group != null) {
-            if (!ledger.publish(registry, session.group, null)) return Status.CHANGED;
-            if (!unlink) EditHistory.record(player, session.group, null);
-            DoorEffect.linked(door, Phase.CLOSE, session.group);
-            DoorEffect.linked(door.opposite(), Phase.CLOSE, session.group);
+            if (!closePair(player, door, session.group, unlink)) return Status.CHANGED;
         } else {
             ledger.remove(door);
             DoorEffect.emit(door, Phase.FADE);

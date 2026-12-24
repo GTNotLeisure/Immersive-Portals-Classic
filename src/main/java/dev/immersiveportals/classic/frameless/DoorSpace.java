@@ -24,15 +24,15 @@ public class DoorSpace {
 
     private static final PlacementSpace UNKNOWN = new PlacementSpace(List.of(), true, false);
 
-    private static final Support LANDING = new Support(new int[] { 2, 2, 2, 2, 2 }, 13);
+    private static final Support LANDING = new Support(new int[] { 2, 2, 2, 2, 2 }, 25);
     private static final Support[][] FOOTPRINTS = footprints();
 
     private DoorSpace() {}
 
-    private record Support(int[] rows, int majority) {}
+    private record Support(int[] rows, int area) {}
 
     /*
-     * Each footprint has an odd cell count, so either majority decides support.
+     * Fractional placement distributes the same footprint area across neighboring cells.
      */
     private static Support[][] footprints() {
         var areas = new Support[16][13];
@@ -49,7 +49,7 @@ public class DoorSpace {
                     rows[j + depth] = half;
                     total += half * 2 + 1;
                 }
-                areas[w][h] = new Support(rows, total / 2 + 1);
+                areas[w][h] = new Support(rows, total);
             }
         }
         return areas;
@@ -190,17 +190,30 @@ public class DoorSpace {
         }
     }
 
+    private static double coverage(int half, double distance) {
+        return Math.max(0, Math.min(1, half + 1 - Math.abs(distance)));
+    }
+
     public static boolean wall(World world, DoorSite site, DoorSettings settings) {
         var face = site.face();
-        int backed = 0, needed = (settings.width() * settings.height() * 4 + 4) / 5;
-        int remaining = settings.width() * settings.height();
+        double center = site.shiftX() * face.offsetZ - site.shiftZ() * face.offsetX;
+        int half = settings.width() / 2;
+        int first = (int) Math.floor(center) - half, last = (int) Math.ceil(center) + half;
+        double area = settings.width() * settings.height();
+        double backed = 0, missing = 0;
         var boxes = new ArrayList<AxisAlignedBB>();
         for (int j = 0; j < settings.height(); j++) {
-            for (int i = -settings.width() / 2; i <= settings.width() / 2; i++) {
+            for (int i = first; i <= last; i++) {
                 int x = site.x() - face.offsetX + i * face.offsetZ;
                 int z = site.z() - face.offsetZ - i * face.offsetX;
-                if (backing(world, x, site.y() + j, z, boxes) && ++backed >= needed) return true;
-                if (backed + --remaining < needed) return false;
+                double weight = coverage(half, i - center);
+                if (backing(world, x, site.y() + j, z, boxes)) {
+                    backed += weight;
+                    if (backed >= area * .8 - 1e-10) return true;
+                } else {
+                    missing += weight;
+                    if (missing > area * .2 + 1e-10) return false;
+                }
             }
         }
         return false;
@@ -210,21 +223,37 @@ public class DoorSpace {
         if (!site.horizontal()) return false;
         var n = site.face();
         var along = site.up();
-        var area = landing ? LANDING : FOOTPRINTS[settings.width()][settings.height()];
+        var support = landing ? LANDING : FOOTPRINTS[settings.width()][settings.height()];
         int y = site.y() - n.offsetY;
         int dx = -along.offsetZ * n.offsetY, dz = along.offsetX * n.offsetY;
-        int supported = 0, unsupported = 0;
+        double u = site.shiftX() * dx + site.shiftZ() * dz;
+        double v = site.shiftX() * along.offsetX + site.shiftZ() * along.offsetZ;
+        double blend = Math.abs(v);
+        double supported = 0, unsupported = 0;
+        double threshold = support.area() * .5;
         var boxes = landing ? new ArrayList<AxisAlignedBB>() : null;
-        int j = -area.rows().length / 2;
-        for (int half : area.rows()) {
-            int x = site.x() + j * along.offsetX - half * dx;
-            int z = site.z() + j * along.offsetZ - half * dz;
-            for (int i = -half; i <= half; i++, x += dx, z += dz) {
+        int[] rows = support.rows();
+        int previous = -1;
+        int count = rows.length + (blend > 0 ? 1 : 0);
+        for (int row = 0; row < count; row++) {
+            int j = (row - rows.length / 2) * (v < 0 ? -1 : 1);
+            int half = row < rows.length ? rows[row] : -1;
+            int span = Math.max(half, previous);
+            int first = (int) Math.floor(u) - span, last = (int) Math.ceil(u) + span;
+            int x = site.x() + j * along.offsetX + first * dx;
+            int z = site.z() + j * along.offsetZ + first * dz;
+            for (int i = first; i <= last; i++, x += dx, z += dz) {
+                double weight = coverage(half, i - u);
+                if (blend > 0) weight += blend * (coverage(previous, i - u) - weight);
                 if (sturdy(world, x, y, z, n) && (!landing || clear(world, x, site.y(), z, true, boxes))) {
-                    if (++supported >= area.majority()) return true;
-                } else if (++unsupported >= area.majority()) return false;
+                    supported += weight;
+                    if (supported > threshold + 1e-10) return true;
+                } else {
+                    unsupported += weight;
+                    if (unsupported >= threshold - 1e-10) return false;
+                }
             }
-            j++;
+            if (blend > 0) previous = half;
         }
         return false;
     }

@@ -86,8 +86,7 @@ public class DoorFlights {
             do {
                 var candidate = candidates.current();
                 if (candidate == null) return Status.MISSED;
-                if (candidate.valid() && world.blockExists(candidate.x(), candidate.y(), candidate.z())
-                    && (!candidate.horizontal() || DoorSpace.flat(world, candidate, settings, false))) {
+                if (candidate.valid() && world.blockExists(candidate.x(), candidate.y(), candidate.z())) {
                     var next = new DoorEndpoint(
                         proposed.id(),
                         owner,
@@ -125,7 +124,7 @@ public class DoorFlights {
                         DoorEffect.emit(next, Phase.WAIT);
                         return Status.WAITING;
                     }
-                    if (check == Status.DENIED) return Status.DENIED;
+                    if (check == Status.DENIED || candidate.floating()) return check;
                 }
                 candidates.advance();
             } while (System.nanoTime() - deadline < 0);
@@ -269,24 +268,7 @@ public class DoorFlights {
                     : Math.max(
                         delay + 1,
                         Math.min(duration - (segs.size() - i - 1), (int) Math.round(traveled / totalLen * duration)));
-                var segSite = i == segs.size() - 1 ? aim.site()
-                    : new DoorSite(
-                        seg.dimension(),
-                        (int) Math.floor(
-                            seg.end()
-                                .x()),
-                        (int) Math.floor(
-                            seg.end()
-                                .y()),
-                        (int) Math.floor(
-                            seg.end()
-                                .z()),
-                        aim.site()
-                            .face(),
-                        aim.site()
-                            .up(),
-                        aim.site()
-                            .mounted());
+                var segSite = terminal ? aim.site() : segmentSite(proposed, seg);
                 var segDoor = new DoorEndpoint(proposed.id(), owner, segSite, proposed.other(), size, second);
                 DoorEffect.emit(
                     segDoor,
@@ -307,6 +289,23 @@ public class DoorFlights {
                 new Flight(player.getEntityId(), origin, aim.impact(), duration));
         }
         DoorServer.reply(player, Status.FIRED, 0);
+    }
+
+    private static DoorSite segmentSite(DoorEndpoint door, DoorAim.Segment segment) {
+        var site = door.site();
+        var end = segment.end();
+        if (site.floating()) {
+            var frame = site.frame(door.settings(), true);
+            return DoorSite.floating(segment.dimension(), frame.movedTo(end));
+        }
+        return new DoorSite(
+            segment.dimension(),
+            (int) Math.floor(end.x()),
+            (int) Math.floor(end.y()),
+            (int) Math.floor(end.z()),
+            site.face(),
+            site.up(),
+            site.mounted());
     }
 
     public static void tick(int tick) {

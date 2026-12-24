@@ -25,6 +25,7 @@ import dev.immersiveportals.classic.api.PortalStructure.Cell;
 import dev.immersiveportals.classic.client.ClientPortals;
 import dev.immersiveportals.classic.client.PortalHandoff;
 import dev.immersiveportals.classic.config.PortalConfig;
+import dev.immersiveportals.classic.core.geom.FramelessShape;
 import dev.immersiveportals.classic.core.math.Box3D;
 import dev.immersiveportals.classic.core.math.Plane3D;
 import dev.immersiveportals.classic.core.math.Vec3D;
@@ -154,6 +155,11 @@ public class PortalCollision {
         }
         if (nearest == null) return local;
         var portal = nearest.portal();
+        if (mover instanceof EntityPlayer && portal.shape() instanceof FramelessShape
+            && PortalContact.horizontal(
+                portal.plane()
+                    .normal())
+            && flushSupport(local, portal, mover.boundingBox)) return local;
         int dimension = Integer.parseInt(portal.targetDimension());
         var destination = world.isRemote ? clientWorld(dimension, projected) : DimensionManager.getWorld(dimension);
         if (destination == null || destination.provider.dimensionId != dimension
@@ -174,6 +180,26 @@ public class PortalCollision {
                 .normal())
             || destination instanceof WorldServer server && !loaded(server, projected)) return local;
         return clipLocal(local, portal, body);
+    }
+
+    /*
+     * A player crosses at foot or head contact. Keep the physical support until the server accepts the move.
+     */
+    private static boolean flushSupport(List<AxisAlignedBB> local, PortalSnapshot portal, AxisAlignedBB body) {
+        boolean floor = portal.plane()
+            .normal()
+            .y() > 0;
+        double y = portal.frame()
+            .origin()
+            .y();
+        for (var box : local) {
+            if (box != null && box.maxX > body.minX
+                && box.minX < body.maxX
+                && box.maxZ > body.minZ
+                && box.minZ < body.maxZ
+                && Math.abs((floor ? box.maxY : box.minY) - y) <= EPSILON) return true;
+        }
+        return false;
     }
 
     public static boolean upright(PortalSnapshot portal) {

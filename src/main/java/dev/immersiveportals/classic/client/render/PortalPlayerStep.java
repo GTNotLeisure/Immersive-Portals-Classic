@@ -8,6 +8,7 @@ import net.minecraft.client.entity.EntityClientPlayerMP;
 import dev.immersiveportals.classic.client.ClientPortals;
 import dev.immersiveportals.classic.client.PortalHandoff;
 import dev.immersiveportals.classic.core.math.Vec3D;
+import dev.immersiveportals.classic.travel.PortalContact;
 import dev.immersiveportals.classic.travel.TravelMessage;
 
 public class PortalPlayerStep implements AutoCloseable {
@@ -47,6 +48,13 @@ public class PortalPlayerStep implements AutoCloseable {
             if (!message.face()
                 .equals(portal.id())) continue;
             var warp = portal.warp();
+            var normal = portal.frame()
+                .normal();
+            if (message.boundary() && PortalContact.horizontal(normal) && !portal.curved()) {
+                var edge = start.add(0, (normal.y() > 0 ? 0 : player.height) - player.yOffset, 0);
+                if (Math.abs(portal.signedDistance(edge)) <= 1e-5 && portal.projectsInside(edge))
+                    return warp.applyVector(shown.sub(start));
+            }
             if (!warp.applyPoint(start)
                 .approxEquals(target, .001)) return null;
             return warp.applyPoint(shown)

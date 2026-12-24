@@ -15,10 +15,12 @@ import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.editor.PlacementSpace;
 import dev.immersiveportals.classic.frameless.DoorAim;
 import dev.immersiveportals.classic.frameless.DoorCandidates;
+import dev.immersiveportals.classic.frameless.DoorPlacement;
 import dev.immersiveportals.classic.frameless.DoorReply.Status;
 import dev.immersiveportals.classic.frameless.DoorSettings;
 import dev.immersiveportals.classic.frameless.DoorSite;
 import dev.immersiveportals.classic.frameless.DoorSpace;
+import dev.immersiveportals.classic.frameless.DoorTool;
 import dev.immersiveportals.classic.portal.PortalRay;
 
 public class LauncherPreview {
@@ -28,8 +30,8 @@ public class LauncherPreview {
     protected static final int SEARCH_RADIUS = 32;
     private static final PlacementSpace CLEAR = new PlacementSpace(List.of(), false, false);
 
-    private record Aim(World world, int dimension, int tick, Vec3D eye, Vec3D look, DoorSettings settings,
-        DoorSite first, int range) {}
+    private record Aim(World world, int dimension, int tick, Vec3D eye, Vec3D look, DoorSettings settings, int range,
+        int grid, DoorPlacement placement, float yaw) {}
 
     private Aim lastAim;
     private DoorAim shot;
@@ -65,8 +67,10 @@ public class LauncherPreview {
             PortalRay.eye(player),
             PortalRay.point(player.getLook(1)),
             settings,
-            first,
-            range);
+            range,
+            DoorTool.grid(player.getHeldItem()),
+            DoorTool.floating(player.getHeldItem()),
+            player.rotationYaw);
         if (!aim.equals(lastAim)) {
             shot = DoorAim.shot(player, settings, first, range);
             lastAim = aim;
@@ -105,8 +109,10 @@ public class LauncherPreview {
             this.partner = partner;
             candidates = null;
             landing = original();
-            if (landing.space()
-                .unknown()
+            if (hit.site()
+                .floating()
+                || landing.space()
+                    .unknown()
                 || landing.space()
                     .clear() && !landing.blocked())
                 return landing;

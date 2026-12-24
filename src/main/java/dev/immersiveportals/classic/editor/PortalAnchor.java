@@ -222,13 +222,17 @@ public record PortalAnchor(int dimension, Vec3D center, ForgeDirection facing, i
      * Prefer the first opening under the crosshair. Only commands may fall back to the nearest opening.
      */
     public static PortalFace select(EntityPlayer player, List<PortalFace> candidates, boolean fallback) {
+        return select(player, candidates, fallback, RANGE);
+    }
+
+    public static PortalFace select(EntityPlayer player, List<PortalFace> candidates, boolean fallback, double range) {
         Vec3D from = eye(player);
         var look = player.getLookVec();
         Vec3D ray = new Vec3D(look.xCoord, look.yCoord, look.zCoord);
-        var to = from.addScaled(ray, RANGE);
+        var to = from.addScaled(ray, range);
         PortalFace hit = null;
         PortalFace nearest = null;
-        double best = RANGE + 1.0e-6;
+        double best = range + 1.0e-6;
         double closest = best;
         for (var face : candidates) {
             if (!face.group()
@@ -243,7 +247,7 @@ public record PortalAnchor(int dimension, Vec3D center, ForgeDirection facing, i
             }
             double fraction = face.group()
                 .twoSided() ? portal.crossingFraction(from, to, 0) : portal.surfaceFraction(from, to);
-            double distance = RANGE * fraction;
+            double distance = range * fraction;
             if (!Double.isFinite(distance) || distance < 0 || distance > best) continue;
             if (distance == best && portal.normalAt(from.lerp(to, fraction))
                 .dot(ray) > 0) continue;

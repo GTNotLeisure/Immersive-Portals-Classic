@@ -29,7 +29,7 @@ public class FramelessSurface {
     private static final BitSet HORIZONTAL = new BitSet();
     private static final BitSet VERTICAL = new BitSet();
     private static final double CELL = 1.0 / 16;
-    private static final int PATCH_CELLS = 4;
+    private static final int STRIDE = 3;
     private static final double EYE_BIAS = 1.0 / 16384;
     private static final double OPEN_ON = .985;
     private static final double OPEN_OFF = .80;
@@ -45,12 +45,10 @@ public class FramelessSurface {
     private static Vec3D velocity = Vec3D.ZERO;
     private static String world;
 
-    private float[] quads = new float[3 * 512];
+    private float[] quads = new float[STRIDE * 512];
     private Vec3D relative;
     private Vec3D normal;
     private boolean root;
-    private double[] lower = new double[0];
-    private double[] upper = new double[0];
     private int count;
     private Vec3D camera;
     private long built;
@@ -59,18 +57,14 @@ public class FramelessSurface {
     private double openVelocity;
     private double sampleTime = -1;
     private boolean active;
-    private boolean inverted;
     private double side = 1;
 
     private Frame3D frame;
     private FramelessShape door;
     private Vec3D eye;
     private double distance;
-    private double bubble;
-    private double shell;
     private double rippleU;
     private double rippleV;
-    private double wave;
     private double spread;
     private double fragments;
     private int fragmentTick;
@@ -109,7 +103,7 @@ public class FramelessSurface {
         if (surface.built != frameId || !camera.equals(surface.camera)) {
             surface.root = view.path()
                 .isEmpty();
-            surface.build(portal, camera, reverse);
+            surface.build(portal, camera);
         }
         return surface;
     }
@@ -128,12 +122,12 @@ public class FramelessSurface {
     }
 
     public Vec3D vertex(int index) {
-        int offset = index * 3;
+        int offset = index * STRIDE;
         return camera.add(quads[offset], quads[offset + 1], quads[offset + 2]);
     }
 
     public void project(int index, PortalCamera observer, boolean deferred, Vector4f result) {
-        int offset = index * 3;
+        int offset = index * STRIDE;
         observer.projectRelative(quads[offset], quads[offset + 1], quads[offset + 2], deferred, result);
     }
 
@@ -176,7 +170,7 @@ public class FramelessSurface {
     }
 
     private double cell(int index, Vec3D axis, double offset) {
-        int p = 3 * index;
+        int p = STRIDE * index;
         return offset + ((quads[p] - relative.x()) * axis.x() + (quads[p + 1] - relative.y()) * axis.y()
             + (quads[p + 2] - relative.z()) * axis.z()) * 16;
     }
@@ -254,9 +248,8 @@ public class FramelessSurface {
         return x * x + y * y;
     }
 
-    private void build(PortalSnapshot portal, Vec3D observer, boolean reverse) {
+    private void build(PortalSnapshot portal, Vec3D observer) {
         camera = observer;
-        inverted = reverse;
         built = frameId;
         generation++;
         count = 0;
@@ -270,20 +263,15 @@ public class FramelessSurface {
         eye = frame.toLocal(observer);
         distance = Math.abs(eye.z());
         if (distance > EYE_BIAS) side = Math.signum(eye.z());
+        else relative = relative.addScaled(normal, -side * eyeBias());
         updateRange(portal, observer);
         if (openness < .001) return;
         double radial = Math.sqrt(normalized(eye.x(), eye.y()));
-        double z = distance / Math.max(.001, door.radiusN());
         double grazing = distance / Math.max(1e-5, eye.length());
-        double tilt = smooth((grazing - .20) / .25);
-        double distant = smooth((Math.hypot(radial, z) - 1) * 4);
-        bubble = tilt * distant;
-        shell = (1 - tilt) * distant;
         rippleU = frame.origin()
             .dot(frame.axisU());
         rippleV = frame.origin()
             .dot(frame.axisV());
-        wave = (1 - smooth((distance - 1) / 3)) * (1 - smooth((radial - .85) / .15));
         if (!door.mounted() && grazing > .45) fragments *= .07;
         reveal = FormationEffects.reveal(portal, distance, radial);
         if (reveal <= 0) return;
@@ -305,74 +293,26 @@ public class FramelessSurface {
         int last = (int) Math.ceil(ry * 16 + phaseV);
         double smallest = .70 + (FramelessShape.ADMISSION - .70) * crossing;
         double solid = smallest * smallest * spread * spread;
-        boolean flat = door.mounted() || inverted || distance <= EYE_BIAS || wave + bubble + shell <= .001;
-        int base = Math.floorDiv(left, PATCH_CELLS) * PATCH_CELLS;
-        int columns = Math.floorDiv(right - base, PATCH_CELLS) + 2;
-        if (!flat && columns > lower.length) {
-            lower = new double[columns];
-            upper = new double[columns];
-        }
-        double xBase = (base - phaseU) * CELL;
-        if (flat) {
-            for (int j = first; j < last; j++) {
-                double y0 = Math.max(door.bottom(), (j - phaseV) * CELL);
-                double y1 = Math.min(ry, (j + 1 - phaseV) * CELL);
-                row(j, left, right, base, xBase, y0, y1, -1, -1, solid);
-            }
-            return;
-        }
-
-        // All four edges interpolate between the same patch corners, including partial rows at ground level.
-        double bottom = door.bottom();
-        line(lower, columns, xBase, bottom);
-        for (int j = first; j < last;) {
-            int end = Math.min(last, (Math.floorDiv(j, PATCH_CELLS) + 1) * PATCH_CELLS);
-            double top = Math.min(ry, (end - phaseV) * CELL);
-            line(upper, columns, xBase, top);
-            double latitude = Math.max(Math.abs(bottom), Math.abs(top)) / ry;
-            double extent = rx * Math.sqrt(Math.max(0, solid - latitude * latitude));
-            int start = Math.max(left, base + PATCH_CELLS * (int) Math.ceil((-extent - xBase) / (CELL * PATCH_CELLS)));
-            int stop = Math.min(right, base + PATCH_CELLS * (int) Math.floor((extent - xBase) / (CELL * PATCH_CELLS)));
-            // A whole interior patch costs two triangles. Only the irregular boundary needs individual cells.
-            for (int i = start; i < stop; i += PATCH_CELLS) {
-                append(i - base, i + PATCH_CELLS - base, xBase, bottom, top, 0, 1);
-            }
-            for (int k = j; k < end; k++) {
-                double y0 = Math.max(bottom, (k - phaseV) * CELL);
-                double y1 = Math.min(top, (k + 1 - phaseV) * CELL);
-                double t0 = (y0 - bottom) / (top - bottom), t1 = (y1 - bottom) / (top - bottom);
-                if (start >= stop) row(k, left, right, base, xBase, y0, y1, t0, t1, solid);
-                else {
-                    row(k, left, start, base, xBase, y0, y1, t0, t1, solid);
-                    row(k, stop, right, base, xBase, y0, y1, t0, t1, solid);
+        for (int j = first; j < last; j++) {
+            double y0 = Math.max(door.bottom(), (j - phaseV) * CELL);
+            double y1 = Math.min(ry, (j + 1 - phaseV) * CELL);
+            double v = (y0 + y1) * .5;
+            double height = v / ry;
+            double span = rx * Math.sqrt(Math.max(0, 1 - height * height));
+            int from = Math.max(left, (int) Math.floor(phaseU - span * 16));
+            int limit = Math.min(right, (int) Math.ceil(phaseU + span * 16));
+            int run = Integer.MIN_VALUE;
+            for (int i = from; i <= limit; i++) {
+                double u = (i + .5 - phaseU) * CELL;
+                double x = u / rx;
+                double radial = x * x + height * height;
+                if (i < limit && radial < 1 && (radial < solid || occupies(i, j, u, v, radial))) {
+                    if (run == Integer.MIN_VALUE) run = i;
+                } else if (run != Integer.MIN_VALUE) {
+                    append((run - phaseU) * CELL, (i - phaseU) * CELL, y0, y1);
+                    run = Integer.MIN_VALUE;
                 }
             }
-            bottom = top;
-            j = end;
-            var swap = lower;
-            lower = upper;
-            upper = swap;
-        }
-    }
-
-    private void row(int j, int start, int end, int base, double xBase, double y0, double y1, double t0, double t1,
-        double solid) {
-        double v = (y0 + y1) * .5;
-        double height = v / door.radiusV();
-        double span = door.radiusU() * Math.sqrt(Math.max(0, 1 - height * height));
-        int from = Math.max(start, base + (int) Math.floor((-span - xBase) / CELL));
-        int limit = Math.min(end, base + (int) Math.ceil((span - xBase) / CELL));
-        int run = Integer.MIN_VALUE;
-        for (int i = from; i <= limit; i++) {
-            double u = xBase + (i - base + .5) * CELL;
-            double x = u / door.radiusU();
-            double radial = x * x + height * height;
-            boolean covered = i < limit && radial < 1 && (radial < solid || occupies(i, j, u, v, radial));
-            if (run != Integer.MIN_VALUE && (!covered || t0 >= 0 && i % PATCH_CELLS == 0)) {
-                append(run - base, i - base, xBase, y0, y1, t0, t1);
-                run = Integer.MIN_VALUE;
-            }
-            if (covered && run == Integer.MIN_VALUE) run = i;
         }
     }
 
@@ -397,65 +337,24 @@ public class FramelessSurface {
         return radial <= r * r * spread * spread || fragment && radial <= r * r;
     }
 
-    private void line(double[] row, int columns, double xBase, double y) {
-        for (int i = 0; i < columns; i++) row[i] = depth(xBase + i * PATCH_CELLS * CELL, y);
-    }
-
     private double eyeBias() {
         return Math.max(0, EYE_BIAS - side * eye.z());
     }
 
-    private double sample(int cell, double y) {
-        if (y < 0) return -side * eyeBias();
-        int column = cell / PATCH_CELLS;
-        double x = (double) (cell % PATCH_CELLS) / PATCH_CELLS;
-        double lo = lower[column] + x * (lower[column + 1] - lower[column]);
-        double hi = upper[column] + x * (upper[column + 1] - upper[column]);
-        return lo + y * (hi - lo);
+    private void append(double x0, double x1, double y0, double y1) {
+        if ((count + 4) * STRIDE > quads.length) quads = Arrays.copyOf(quads, quads.length * 2);
+        vertex(x0, y0);
+        vertex(x1, y0);
+        vertex(x1, y1);
+        vertex(x0, y1);
     }
 
-    private void append(int first, int end, double xBase, double y0, double y1, double t0, double t1) {
-        if ((count + 4) * 3 > quads.length) quads = Arrays.copyOf(quads, quads.length * 2);
-        double x0 = xBase + first * CELL, x1 = xBase + end * CELL;
-        vertex(x0, y0, sample(first, t0));
-        vertex(x1, y0, sample(end, t0));
-        vertex(x1, y1, sample(end, t1));
-        vertex(x0, y1, sample(first, t1));
-    }
-
-    private void vertex(double u, double v, double depth) {
-        int offset = 3 * count++;
+    private void vertex(double u, double v) {
+        int offset = STRIDE * count++;
         var a = frame.axisU();
         var b = frame.axisV();
-        quads[offset] = (float) (relative.x() + a.x() * u + b.x() * v + normal.x() * depth);
-        quads[offset + 1] = (float) (relative.y() + a.y() * u + b.y() * v + normal.y() * depth);
-        quads[offset + 2] = (float) (relative.z() + a.z() * u + b.z() * v + normal.z() * depth);
-    }
-
-    private double depth(double u, double v) {
-        double bias = eyeBias();
-        double radial = Math.sqrt(normalized(u, v));
-        double rimFade = 1 - smooth((radial - .70) / .20);
-        if (!door.centered()) rimFade *= smooth((v - door.bottom()) * 8);
-        if (rimFade <= 0) return -side * bias;
-        double depth = 0;
-        if (bubble + shell > .001) {
-            double ripple = PortalNoise.field((rippleU + u) * 1.33, (rippleV + v) * 1.33, seconds * .30) * 2 - 1;
-            double cap = door.radiusN() * Math.sqrt(Math.max(0, 1 - radial * radial));
-            depth = ((.3125 + .125 * ripple) * shell + (cap + .5 * ripple) * bubble)
-                * door.depthFactor(v / door.radiusV());
-        }
-        if (wave > .001) {
-            double dx = u - eye.x(), dy = v - eye.y(), length = Math.hypot(dx, dy);
-            if (length > .0001) {
-                double a = dx / length, b = dy / length;
-                double angular = 2 * (.55 * PortalNoise.field(a * 2, b * 2, .25 * seconds)
-                    + .45 * PortalNoise.field(a * 7, b * 7, .5 * seconds)) - 1;
-                depth += Math.min(length * .30, .50) * angular * wave;
-            }
-        }
-        // Anchor the silhouette and never let the crossing surface reverse through the camera.
-        depth = Math.max(-.8 * distance, depth * rimFade * smooth(distance * 32));
-        return -side * (depth + bias);
+        quads[offset] = (float) (relative.x() + a.x() * u + b.x() * v);
+        quads[offset + 1] = (float) (relative.y() + a.y() * u + b.y() * v);
+        quads[offset + 2] = (float) (relative.z() + a.z() * u + b.z() * v);
     }
 }

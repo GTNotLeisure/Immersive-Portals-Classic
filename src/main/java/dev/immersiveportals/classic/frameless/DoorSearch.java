@@ -6,6 +6,7 @@ import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.frameless.DoorReply.Status;
 import dev.immersiveportals.classic.server.PlacementColumns;
 import dev.immersiveportals.classic.server.PortalStreaming;
@@ -20,6 +21,8 @@ public class DoorSearch implements AutoCloseable {
     private final int dimension;
     private final UUID ignored;
     private DoorCandidates candidates;
+    private int minY;
+    private int maxY;
     private DoorSite result;
     private boolean done;
     private Status status = Status.BUSY;
@@ -51,28 +54,39 @@ public class DoorSearch implements AutoCloseable {
             deadline);
     }
 
-    private DoorSite counterpart(WorldServer world, WorldServer target) {
+    private DoorSite counterpart(WorldServer world, WorldServer target, int grid) {
         double ratio = world.provider.getMovementFactor() / target.provider.getMovementFactor();
         if (!(ratio > 0) || !Double.isFinite(ratio)) return null;
-        int x = limit(
-            source.base()
-                .x() * ratio),
-            z = limit(
-                source.base()
-                    .z() * ratio);
-        int y = Math.max(2, Math.min(source.y(), target.getActualHeight() - settings.height() - 3));
-        if (source.horizontal()) {
-            return new DoorSite(dimension, x, y, z, ForgeDirection.UP, source.up(), true);
+        var base = source.base();
+        var point = base.mul(ratio);
+        int x = limit(point.x()), z = limit(point.z());
+        if (source.floating()) {
+            var frame = source.frame(settings, true)
+                .reversed()
+                .movedTo(new Vec3D(x + .5, base.y(), z + .5));
+            var site = DoorAim.snap(DoorSite.floating(dimension, frame), point, grid);
+            var footprint = new DoorFootprint(site, settings, true);
+            int below = site.y() - footprint.minY();
+            minY = below + 1;
+            maxY = target.getActualHeight() - footprint.height() + below - 1;
+            if (minY > maxY) return null;
+            int y = Math.max(minY, Math.min(site.y(), maxY));
+            return site.offset(0, y - site.y(), 0);
         }
-        return new DoorSite(
-            dimension,
-            x,
-            y,
-            z,
-            source.face()
-                .getOpposite(),
-            ForgeDirection.UP,
-            false);
+        minY = 1;
+        maxY = target.getActualHeight() - settings.height() - 3;
+        int y = Math.max(2, Math.min(source.y(), maxY));
+        var site = source.horizontal() ? new DoorSite(dimension, x, y, z, ForgeDirection.UP, source.up(), true)
+            : new DoorSite(
+                dimension,
+                x,
+                y,
+                z,
+                source.face()
+                    .getOpposite(),
+                ForgeDirection.UP,
+                false);
+        return DoorAim.snap(site, point, grid);
     }
 
     private static int limit(double value) {
@@ -88,7 +102,9 @@ public class DoorSearch implements AutoCloseable {
         if (target == null) return false;
         if (columns == null) columns = new PlacementColumns(target);
         if (candidates == null) {
-            var origin = counterpart(player.getServerForPlayer(), target);
+            var stack = player.getHeldItem();
+            int grid = DoorTool.isTuner(stack) ? 2 : DoorTool.grid(stack);
+            var origin = counterpart(player.getServerForPlayer(), target, grid);
             if (origin == null) return finish(Status.WORLD);
             candidates = new DoorCandidates(origin, SEARCH_RADIUS, VERTICAL);
         }
@@ -96,7 +112,7 @@ public class DoorSearch implements AutoCloseable {
             var candidate = candidates.current();
             if (candidate == null) return finish(Status.BLOCKED);
             if (candidates.columnStart() && !ready(candidate, deadline)) return false;
-            if (candidate.y() >= 1 && candidate.y() + settings.height() + 2 < target.getActualHeight()) {
+            if (candidate.y() >= minY && candidate.y() <= maxY) {
                 if (target.blockExists(candidate.x(), candidate.y(), candidate.z()) && eligible(target, candidate)
                     && DoorAccess.inspect(player, candidate, settings, DoorSite.centered(source, candidate), ignored)
                         == Status.OK) {
@@ -110,6 +126,7 @@ public class DoorSearch implements AutoCloseable {
     }
 
     private boolean eligible(WorldServer target, DoorSite site) {
+        if (site.floating()) return true;
         if (!DoorSpace.standing(target, site.x(), site.y(), site.z())) return false;
         if (site.horizontal()) return DoorSpace.flat(target, site, settings, false);
         var n = site.face();

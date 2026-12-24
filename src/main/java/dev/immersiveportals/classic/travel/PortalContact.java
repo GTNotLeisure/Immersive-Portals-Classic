@@ -88,16 +88,18 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
         }
         boolean endFloor = portal.hasFlag(PortalFlags.FRAME_BOUND | PortalFlags.END_FRAME);
         if (PortalProjectiles.flight(entity) || !portal.hasFlag(PortalFlags.CROSS_COLLISION)
-            || !endFloor && !portal.isInFront(from)
-            || portal.shape() instanceof FramelessShape shape && !shape.mounted()) return eye;
+            || !endFloor && !portal.isInFront(from)) return eye;
         var normal = portal.normalAt(eye == null ? to : eye.hit());
-        if (!horizontal(normal)) return eye != null ? eye : wall(entity, portal, from, to, normal);
+        if (!horizontal(normal)) {
+            if (portal.shape() instanceof FramelessShape shape && !shape.mounted()) return eye;
+            return eye != null ? eye : wall(entity, portal, from, to, normal);
+        }
         double vertical = normal.y();
         double offset = (vertical > 0 ? 0 : entity.height) - entity.yOffset - entity.getEyeHeight();
         Vec3D start = from.add(0, offset, 0);
         Vec3D end = to.add(0, offset, 0);
-        boolean mounted = portal.shape() instanceof FramelessShape;
-        fraction = bodyFraction(portal, start, end, endFloor);
+        boolean frameless = portal.shape() instanceof FramelessShape;
+        fraction = bodyFraction(portal, start, end, true);
         if (Double.isFinite(fraction) && (eye == null || fraction < eye.fraction())
             && (portal.signedDistance(start) > WALL_EPSILON || portal.signedDistance(end) < -WALL_EPSILON)) {
             Vec3D contact = start.lerp(end, fraction);
@@ -105,20 +107,20 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
             contact = contact.addScaled(atHit, -portal.signedDistance(contact));
             if (horizontal(atHit) && Math.signum(atHit.y()) == Math.signum(vertical)
                 && floorFits(entity, portal, contact, atHit)
-                && (mounted ? backed(entity, entity.worldObj, contact, atHit)
+                && (frameless ? backed(entity, entity.worldObj, contact, atHit)
                     : endFloor || obstructed(entity, entity.worldObj, contact, atHit))) {
                 return new PortalContact(fraction, end, true, contact);
             }
         }
         if (eye != null || endFloor) return eye;
-        if (vertical > 0 && entity.onGround || mounted && vertical < 0 && entity.isCollidedVertically) {
+        if (vertical > 0 && entity.onGround || frameless && vertical < 0 && entity.isCollidedVertically) {
             // Moving onto an opening while pressed to the floor or ceiling can leave Y unchanged.
             double distance = portal.signedDistance(end);
-            boolean touching = mounted ? Math.abs(distance) <= WALL_EPSILON
+            boolean touching = frameless ? Math.abs(distance) <= WALL_EPSILON
                 : distance <= WALL_EPSILON && distance >= -SURFACE_GAP;
             if (touching && portal.projectsInside(end) && floorFits(entity, portal, end, normal)) {
                 var contact = end.addScaled(normal, -distance);
-                if (mounted ? backed(entity, entity.worldObj, contact, normal)
+                if (frameless ? backed(entity, entity.worldObj, contact, normal)
                     : obstructed(entity, entity.worldObj, contact, normal))
                     return new PortalContact(1, end, true, contact);
             }
@@ -126,8 +128,8 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
         return null;
     }
 
-    private static double bodyFraction(PortalSnapshot portal, Vec3D start, Vec3D end, boolean endFloor) {
-        if (endFloor && Math.abs(portal.signedDistance(start)) <= WALL_EPSILON
+    private static double bodyFraction(PortalSnapshot portal, Vec3D start, Vec3D end, boolean level) {
+        if (level && Math.abs(portal.signedDistance(start)) <= WALL_EPSILON
             && portal.signedDistance(end) < -WALL_EPSILON
             && portal.projectsInside(start)) return 0;
         return portal.crossingFraction(start, end, WALL_EPSILON);
@@ -157,15 +159,16 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
     public static double approaching(Entity entity, World world, PortalSnapshot portal, Vec3D position, Vec3D delta) {
         var eye = position.add(0, PortalProjectiles.referenceHeight(entity), 0);
         double eyeHit = eyeFraction(entity, portal, eye, eye.add(delta));
-        if (PortalProjectiles.flight(entity) || !portal.hasFlag(PortalFlags.CROSS_COLLISION)
-            || portal.shape() instanceof FramelessShape shape && !shape.mounted()) return eyeHit;
+        if (PortalProjectiles.flight(entity) || !portal.hasFlag(PortalFlags.CROSS_COLLISION)) return eyeHit;
         var center = position.add(0, entity.height * .5 - entity.yOffset, 0);
         var normal = portal.normalAt(center);
         boolean level = horizontal(normal);
-        if (!wallShape(portal) || !level && !axialWall(normal)) return eyeHit;
+        if (!wallShape(portal)
+            || !level && (!axialWall(normal) || portal.shape() instanceof FramelessShape shape && !shape.mounted()))
+            return eyeHit;
         var edge = center.addScaled(normal, -.5 * (level ? entity.height : entity.width));
         boolean endFloor = level && portal.hasFlag(PortalFlags.FRAME_BOUND | PortalFlags.END_FRAME);
-        double fraction = bodyFraction(portal, edge, edge.add(delta), endFloor);
+        double fraction = bodyFraction(portal, edge, edge.add(delta), level);
         if (!Double.isFinite(fraction) || eyeHit <= fraction) return eyeHit;
         var point = edge.addScaled(delta, fraction);
         if (!normal.approxEquals(portal.normalAt(point), WALL_EPSILON)) return eyeHit;

@@ -19,14 +19,34 @@ public class DoorRequest implements IMessage {
         FIRE,
         CLEAR,
         RESIZE,
-        CANCEL
+        CANCEL,
+        CONFIGURE
     }
 
-    public record Intent(Action action, int slot, long token, int destination, DoorSettings settings, UUID partner) {}
+    public record Intent(Action action, int slot, long token, int destination, DoorSettings settings, UUID partner,
+        int grid, DoorPlacement placement) {
+
+        public Intent(Action action, int slot, long token, int destination, DoorSettings settings, UUID partner,
+            int grid) {
+            this(action, slot, token, destination, settings, partner, grid, DoorPlacement.SURFACE);
+        }
+
+        public Intent(Action action, int slot, long token, int destination, DoorSettings settings, UUID partner) {
+            this(action, slot, token, destination, settings, partner, 2);
+        }
+    }
 
     private Intent intent;
 
     public DoorRequest() {}
+
+    public DoorRequest(int slot, int grid, DoorSettings settings, int range) {
+        this(slot, grid, settings, range, DoorPlacement.SURFACE);
+    }
+
+    public DoorRequest(int slot, int grid, DoorSettings settings, int range, DoorPlacement placement) {
+        intent = new Intent(Action.CONFIGURE, slot, 0, range, settings, null, grid, placement);
+    }
 
     public DoorRequest(Action action, int slot) {
         this(action, slot, 0, 0, DoorSettings.ANCHOR, null);
@@ -38,12 +58,14 @@ public class DoorRequest implements IMessage {
 
     @Override
     public void fromBytes(ByteBuf in) {
-        if (in.readableBytes() < 2 || in.readableBytes() > 35) return;
+        if (in.readableBytes() < 2 || in.readableBytes() > 42) return;
         int code = in.readUnsignedByte(), slot = in.readUnsignedByte();
         if (code >= Action.values().length || slot > 8) return;
         var action = Action.values()[code];
         long token = 0;
         int destination = 0;
+        int grid = 2;
+        var placement = DoorPlacement.SURFACE;
         DoorSettings settings = DoorSettings.ANCHOR;
         UUID partner = null;
         try {
@@ -53,6 +75,12 @@ public class DoorRequest implements IMessage {
                     destination = in.readInt();
                     settings = DoorSettings.read(in);
                     partner = DoorPanel.uuid(in);
+                }
+                case CONFIGURE -> {
+                    grid = in.readUnsignedByte();
+                    settings = DoorSettings.read(in);
+                    destination = in.readUnsignedShort();
+                    if (in.isReadable()) placement = DoorPlacement.read(in);
                 }
                 case RESIZE -> {
                     settings = DoorSettings.read(in);
@@ -67,7 +95,7 @@ public class DoorRequest implements IMessage {
         } catch (IllegalArgumentException | IndexOutOfBoundsException malformed) {
             return;
         }
-        if (!in.isReadable()) intent = new Intent(action, slot, token, destination, settings, partner);
+        if (!in.isReadable()) intent = new Intent(action, slot, token, destination, settings, partner, grid, placement);
     }
 
     @Override
@@ -80,6 +108,12 @@ public class DoorRequest implements IMessage {
                     .writeInt(intent.destination);
                 intent.settings.write(out);
                 DoorPanel.uuid(out, intent.partner);
+            }
+            case CONFIGURE -> {
+                out.writeByte(intent.grid);
+                intent.settings.write(out);
+                out.writeShort(intent.destination);
+                if (!DoorPlacement.SURFACE.equals(intent.placement)) intent.placement.write(out);
             }
             case RESIZE -> {
                 intent.settings.write(out);

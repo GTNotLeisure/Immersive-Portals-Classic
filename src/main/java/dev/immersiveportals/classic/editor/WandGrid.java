@@ -239,7 +239,7 @@ public class WandGrid extends WorldGuide {
     private void aperture(Opening opening, int color, boolean fill) {
         var shape = opening.shape();
         if (fill) {
-            if (meshShape != shape) {
+            if (!shape.equals(meshShape)) {
                 mesh = shape.triangles();
                 meshShape = shape;
             }
@@ -417,6 +417,10 @@ public class WandGrid extends WorldGuide {
         point(opening.point(top, v - top, .017));
         point(opening.point(0, v, .017));
         GL11.glEnd();
+        obstructions(space);
+    }
+
+    public void obstructions(PlacementSpace space) {
         if (space == null || space.obstructions()
             .isEmpty()) return;
         var cells = space.obstructions();

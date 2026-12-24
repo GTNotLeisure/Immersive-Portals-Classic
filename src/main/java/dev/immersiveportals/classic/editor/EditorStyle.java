@@ -5,6 +5,7 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.settings.GameSettings;
 import net.minecraft.util.StatCollector;
 
@@ -26,6 +27,10 @@ public class EditorStyle extends Gui {
     public static final int TEXT_DARK = 0xff404040;
     public static final int TEXT_MUTED = 0xff666666;
     public static final int TEXT_DISABLED = 0xff7f7f7f;
+    protected static final int TOOL_WIDTH = 178;
+    protected static final int TOOL_PAD = 6;
+    protected static final int TOOL_HEADER = 16;
+    protected static final int TOOL_ACCENT = 0xff1a4a7a;
 
     // Classic Minecraft container stone-gray bevel colors (matching demo_background / inventory)
     public static final int PANEL_BG = 0xffc6c6c6;
@@ -55,6 +60,34 @@ public class EditorStyle extends Gui {
     public static final int BTN_DARK = 0xff464646;
 
     private EditorStyle() {}
+
+    protected static void toolPanel(FontRenderer font, int x, int y, int height, String title, int reserve,
+        boolean draggable) {
+        window(x, y, TOOL_WIDTH, height);
+        divider(x + 4, y + TOOL_HEADER, TOOL_WIDTH - 8);
+        String header = draggable ? ":: " + title : title;
+        font.drawString(
+            fit(font, header, TOOL_WIDTH - 2 * TOOL_PAD - reserve),
+            x + TOOL_PAD,
+            y + 5,
+            draggable ? TOOL_ACCENT : TEXT_DARK);
+    }
+
+    protected static String readout(FontRenderer font, int x, int y, int width, int height, String value) {
+        well(x, y, width, height);
+        String line = fit(font, value, width - 2);
+        font.drawStringWithShadow(line, x + (width - font.getStringWidth(line)) / 2, y + (height - 8) / 2, ICE);
+        return line;
+    }
+
+    protected static void toolButton(FontRenderer font, int x, int y, int w, int h, String label, boolean enabled,
+        boolean hover, boolean active, boolean danger, int accent) {
+        button(x, y, w, h, enabled, hover, active, accent);
+        String line = fit(font, label, w - 2);
+        int ink = !enabled ? MUTED
+            : danger ? (hover ? 0xffffaaaa : 0xffff7777) : hover ? 0xffffffa0 : active ? ICE : 0xffe0e0e0;
+        font.drawStringWithShadow(line, x + (w - font.getStringWidth(line)) / 2, y + (h - 8) / 2, ink);
+    }
 
     public static String text(String key, Object... args) {
         String full = "ipclassic." + key;
@@ -234,5 +267,37 @@ public class EditorStyle extends Gui {
         int g = (int) (((argb >> 8) & 0xff) * factor);
         int b = (int) ((argb & 0xff) * factor);
         return (r << 16) | (g << 8) | b;
+    }
+
+    protected static class Control extends GuiButton {
+
+        protected final Runnable action;
+        private final int color;
+        protected final String tip;
+        protected boolean active;
+
+        protected Control(int id, int x, int y, int width, String label, int color, String tip, Runnable action) {
+            super(id, x, y, width, 18, label);
+            this.color = color;
+            this.tip = tip;
+            this.action = action;
+        }
+
+        @Override
+        public void drawButton(Minecraft mc, int mouseX, int mouseY) {
+            if (!visible) return;
+            field_146123_n = mouseX >= xPosition && mouseX < xPosition + width
+                && mouseY >= yPosition
+                && mouseY < yPosition + height;
+            EditorStyle.button(xPosition, yPosition, width, height, enabled, field_146123_n, active, color);
+            int ink = !enabled ? 0xffa0a0a0 : field_146123_n ? 0xffffffa0 : active ? 0xffffffff : 0xffe0e0e0;
+            if (enabled && color == RED && !active) ink = field_146123_n ? 0xffffaaaa : 0xffff7777;
+            String label = EditorStyle.fit(mc.fontRenderer, displayString, width - 6);
+            mc.fontRenderer.drawStringWithShadow(
+                label,
+                xPosition + (width - mc.fontRenderer.getStringWidth(label)) / 2,
+                yPosition + 5,
+                ink);
+        }
     }
 }

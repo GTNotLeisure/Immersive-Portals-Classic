@@ -36,16 +36,15 @@ import dev.immersiveportals.classic.net.PortalNetwork;
 @SideOnly(Side.CLIENT)
 public class DoorScreen extends GuiScreen {
 
-    private static final int BACKGROUND = 0xe10e1217;
-    private static final int EDGE = 0x99e8eef4;
-    private static final int ACCENT = 0xff6fd3ff;
-    private static final int TEXT = 0xffe8eef4;
-    private static final int DIM = 0xff8b97a4;
-    private static final int DISABLED = 0xff58626e;
-    private static final int ERROR = 0xffff5a4a;
-    private static final int WARN = 0xffffb347;
-    private static final int CONTENT = 148;
-    private static final int NEXT = 90;
+    private static final int ACCENT = EditorStyle.TOOL_ACCENT;
+    private static final int TEXT = EditorStyle.TEXT_DARK;
+    private static final int DIM = EditorStyle.TEXT_MUTED;
+    private static final int DISABLED = EditorStyle.TEXT_DISABLED;
+    private static final int ERROR = 0xffaa0000;
+    private static final int WARN = 0xff884400;
+    private static final int CONTENT = EditorStyle.TOOL_WIDTH - 2 * EditorStyle.TOOL_PAD;
+    private static final int NEXT = 96;
+    private static final int HEADER = EditorStyle.TOOL_HEADER + 4;
     private static final int PAIR = 3;
     private static final int BORDER = 4;
     private static final int PARTNER = 5;
@@ -87,23 +86,23 @@ public class DoorScreen extends GuiScreen {
             int extra = panel.tuning() ? 0 : 26;
             int entries = panel.linked() ? 1 : partners;
             int status = compact ? 20 : 24;
-            int fixed = 24 + 4 + extra + entries * pitch + 5 + 3 * line + status + 28;
+            int fixed = HEADER + 4 + extra + entries * pitch + 5 + 3 * line + status + 28;
             int count = Math.min(
                 5,
                 panel.worlds()
                     .size());
             if (!compact && fixed + count * row > height - 8) return arrange(width, height, panel, partners, true);
             int rows = Math.min(count, Math.max(2, (height - 8 - fixed) / row));
-            int x = Math.max(8, width - CONTENT - 8 - Math.min(12, Math.max(4, width / 60)));
+            int x = Math.max(4, width - EditorStyle.TOOL_WIDTH - 8) + EditorStyle.TOOL_PAD;
             int top = Math.max(4, (height - fixed - rows * row) / 2);
-            int options = top + 24 + rows * row + 4;
+            int options = top + HEADER + rows * row + 4;
             int candidates = options + extra;
             int fields = candidates + entries * pitch + 5;
             int info = fields + 3 * line;
             return new Layout(
                 x,
                 top,
-                top + 24,
+                top + HEADER,
                 rows,
                 row,
                 options,
@@ -439,7 +438,7 @@ public class DoorScreen extends GuiScreen {
         boolean remove = panel.tuning() && x >= NEXT && y >= layout.bottom && y < layout.bottom + 20;
         if (button != 0 || x < 0 || x >= CONTENT || !unlink && !remove) confirm = null;
         if (button != 0 || x < 0 || x >= CONTENT) return;
-        if (y >= layout.top + 4 && y < layout.worlds && x >= CONTENT - 16) {
+        if (y >= layout.top + 3 && y < layout.top + 15 && x >= CONTENT - 16) {
             mc.displayGuiScreen(null);
             return;
         }
@@ -494,11 +493,6 @@ public class DoorScreen extends GuiScreen {
         fontRendererObj.drawString(fit(fontRendererObj, string, width), x, y, color);
     }
 
-    private void centered(String string, int x, int y, int w, int color) {
-        String value = fit(fontRendererObj, string, w);
-        fontRendererObj.drawString(value, x + (w - fontRendererObj.getStringWidth(value)) / 2, y, color);
-    }
-
     private boolean hover(int x, int y, int start, int h) {
         return sent == null && !stale && x >= layout.x && x < layout.x + CONTENT && y >= start && y < start + h;
     }
@@ -528,27 +522,34 @@ public class DoorScreen extends GuiScreen {
     }
 
     private void background(int mx, int my) {
-        int x = layout.x, y = layout.top, b = layout.bottom + 28;
-        int left = x - 8, right = x + CONTENT + 8;
-        drawRect(left + 1, y + 1, right - 1, b - 1, BACKGROUND);
-        drawRect(left, y + 1, left + 1, b - 1, EDGE);
-        drawRect(right - 1, y + 1, right, b - 1, EDGE);
-        drawRect(left + 1, b - 1, right - 1, b, EDGE);
-        drawRect(left + 1, y, x, y + 1, EDGE);
-        drawRect(x, y, x + 22, y + 1, ACCENT);
-        drawRect(x + 22, y, x + 34, y + 1, 0x996fd3ff);
-        drawRect(x + 34, y, right - 1, y + 1, EDGE);
-        drawRect(x, layout.worlds - 4, x + CONTENT, layout.worlds - 3, 0x558b97a4);
-        label(text(panel.tuning() ? "door.tune" : "door.place"), x, y + 8, CONTENT - 19, TEXT);
-        boolean over = mx >= x + CONTENT - 16 && mx < x + CONTENT && my >= y + 4 && my < layout.worlds;
-        centered("×", x + CONTENT - 15, y + 8, 15, over ? ERROR : DIM);
+        int x = layout.x, y = layout.top;
+        EditorStyle.toolPanel(
+            fontRendererObj,
+            x - EditorStyle.TOOL_PAD,
+            y,
+            layout.bottom + 28 - y,
+            text(panel.tuning() ? "door.tune" : "door.place"),
+            20,
+            false);
+        boolean over = mx >= x + CONTENT - 16 && mx < x + CONTENT && my >= y + 3 && my < y + 15;
+        EditorStyle.toolButton(
+            fontRendererObj,
+            x + CONTENT - 16,
+            y + 3,
+            16,
+            12,
+            "×",
+            true,
+            over,
+            false,
+            true,
+            EditorStyle.RED);
     }
 
-    private void row(int y, int height, boolean selected, boolean hot) {
+    private void row(int y, int height, int width, boolean selected, boolean hot) {
         if (!selected && !hot) return;
         int x = layout.x;
-        drawRect(x, y, x + CONTENT - 8, y + height, selected ? 0x286fd3ff : 0x16e8eef4);
-        if (selected) drawRect(x, y, x + 2, y + height, ACCENT);
+        EditorStyle.slot(x, y, width, height, selected ? 0xffaacbc1 : 0xffb5c3da);
     }
 
     private String dimension(int id) {
@@ -610,7 +611,12 @@ public class DoorScreen extends GuiScreen {
                 int y = layout.worlds + i * h, labelY = y + (h - 8) / 2;
                 boolean selected = index == draft.index(), allowed = draft.canChoose(index);
                 boolean track = i > 0 && count > layout.rows;
-                row(y, h, selected, allowed && hover(mx, my, y, h) && (!track || mx < x + CONTENT - 6));
+                row(
+                    y,
+                    h,
+                    CONTENT - (track ? 8 : 0),
+                    selected,
+                    allowed && hover(mx, my, y, h) && (!track || mx < x + CONTENT - 6));
                 icon(id, x + 5, y + (h - size) / 2, size);
                 String badge = !allowed ? text(panel.linked() ? "door.locked" : "door.offline")
                     : index == 0 ? text("door.here") : "";
@@ -631,25 +637,33 @@ public class DoorScreen extends GuiScreen {
             int p = x + CONTENT - 6, y = layout.trackTop(), length = layout.trackLength();
             int thumb = layout.thumbHeight(count);
             int start = layout.thumbTop(count, first);
-            drawRect(p, y, p + 6, y + length, 0x3358626e);
-            drawRect(
-                p + 1,
+            EditorStyle.well(p, y, 6, length);
+            EditorStyle.button(
+                p,
                 start,
-                p + 5,
-                start + thumb,
-                draggingScroll || mx >= p && hover(mx, my, start, thumb) ? ACCENT : DIM);
+                6,
+                thumb,
+                true,
+                draggingScroll || mx >= p && hover(mx, my, start, thumb),
+                false,
+                EditorStyle.AQUA);
         }
     }
 
     private void toggle(int y, String key, boolean value, int mx, int my) {
-        int x = layout.x + 12;
-        boolean active = panel.localOptions(draft.destination()) && sent == null && !stale;
-        boolean over = active && hover(mx, my, y, 13);
-        int color = !active ? DISABLED : over ? ACCENT : TEXT;
-        drawRect(x, y + 3, x + 7, y + 10, active && value ? ACCENT : color);
-        drawRect(x + 1, y + 4, x + 6, y + 9, BACKGROUND);
-        if (value) drawRect(x + 2, y + 5, x + 5, y + 8, active ? ACCENT : DISABLED);
-        label(text(key), x + 12, y + 3, CONTENT - 25, color);
+        boolean enabled = panel.localOptions(draft.destination()) && sent == null && !stale;
+        EditorStyle.toolButton(
+            fontRendererObj,
+            layout.x,
+            y,
+            CONTENT,
+            12,
+            text(key),
+            enabled,
+            hover(mx, my, y, 13),
+            value,
+            false,
+            EditorStyle.MINT);
     }
 
     private void options(int mx, int my) {
@@ -661,13 +675,18 @@ public class DoorScreen extends GuiScreen {
         int x = layout.x, h = layout.pitch;
         if (panel.linked()) {
             int y = layout.candidates;
-            row(y, h, false, hover(mx, my, y, h));
-            label(
+            EditorStyle.toolButton(
+                fontRendererObj,
+                x,
+                y,
+                CONTENT,
+                h,
                 text(confirm == Action.UNLINK ? "door.confirmUnlink" : "door.unlink"),
-                x + 5,
-                y + (h - 8) / 2,
-                CONTENT - 10,
-                confirm == Action.UNLINK ? ERROR : WARN);
+                sent == null && !stale,
+                hover(mx, my, y, h),
+                confirm == Action.UNLINK,
+                true,
+                EditorStyle.RED);
             return;
         }
         for (int i = 0; i < draft.partners()
@@ -676,7 +695,7 @@ public class DoorScreen extends GuiScreen {
                 .get(i);
             boolean selected = p == draft.partner();
             int y = layout.candidates + h * i, labelY = y + (h - 8) / 2;
-            row(y, h, selected, hover(mx, my, y, h));
+            row(y, h, CONTENT, selected, hover(mx, my, y, h));
             String distance = draft.local() ? text(
                 "door.distance",
                 Math.round(
@@ -690,8 +709,9 @@ public class DoorScreen extends GuiScreen {
                     "ui.dimension",
                     p.site()
                         .dimension());
-            if (selected && (conflict || draft.overlap())) distance = text("door.conflict");
-            int color = selected ? ACCENT : DIM;
+            boolean invalid = selected && (conflict || draft.overlap());
+            if (invalid) distance = text("door.conflict");
+            int color = invalid ? ERROR : selected ? ACCENT : TEXT;
             label(
                 "#" + p.id()
                     .toString()
@@ -724,6 +744,19 @@ public class DoorScreen extends GuiScreen {
         var site = draft.partners()
             .get(row)
             .site();
+        if (site.floating()) {
+            var center = site.base();
+            var tip = String.format(
+                Locale.ROOT,
+                "%s · DIM %d · %.2f, %.2f, %.2f",
+                text("tool.floating"),
+                site.dimension(),
+                center.x(),
+                center.y(),
+                center.z());
+            EditorStyle.tooltip(mc, width, height, mx, my, tip);
+            return;
+        }
         String face = text(
             "probe." + site.face()
                 .name()
@@ -742,33 +775,39 @@ public class DoorScreen extends GuiScreen {
         for (int i = 0; i < 3; i++) {
             int y = layout.fields + i * layout.line, h = layout.fieldHeight(), ly = y + (h - 8) / 2;
             boolean hot = hover(mx, my, y, h);
-            int color = hot || i == focus ? ACCENT : DIM;
+            int color = hot || keyboardFocus && i == focus ? ACCENT : TEXT;
             int value = switch (i) {
                 case 0 -> size.width();
                 case 1 -> size.height();
                 default -> size.range();
             };
-            label(text(FIELDS[i]), layout.x + 3, ly, 94, color);
+            label(text(FIELDS[i]), layout.x + 3, ly, CONTENT - 50, color);
             boolean unlocked = sent == null && !stale;
-            drawRect(a + 11, y, a + 33, y + h, 0x60000000);
+            EditorStyle.readout(fontRendererObj, a + 12, y, 20, h, Integer.toString(value));
             arrow(a, y, h, "<", unlocked && !size.equals(size.step(i, -1)), hot && mx >= a && mx < a + 11);
-            centered(Integer.toString(value), a + 11, ly, 22, unlocked ? TEXT : DISABLED);
             arrow(a + 33, y, h, ">", unlocked && !size.equals(size.step(i, 1)), hot && mx >= a + 33);
         }
     }
 
     private void arrow(int x, int y, int h, String glyph, boolean enabled, boolean hot) {
-        drawRect(x, y, x + 11, y + h, enabled && hot ? 0x446fd3ff : 0x338b97a4);
-        centered(glyph, x, y + (h - 8) / 2, 11, !enabled ? DISABLED : hot ? ACCENT : TEXT);
+        EditorStyle.toolButton(fontRendererObj, x, y, 11, h, glyph, enabled, hot, false, false, EditorStyle.AQUA);
     }
 
-    private void action(int x, int w, String key, int color, boolean enabled, int mx, int my) {
+    private void action(int x, int w, String key, boolean danger, boolean enabled, int mx, int my) {
         int y = layout.bottom;
-        boolean hot = enabled && mx >= x && mx < x + w && hover(mx, my, y, 20);
-        int ink = enabled ? color : DISABLED;
-        drawRect(x, y, x + w, y + 20, ink & (hot ? 0x44ffffff : 0x1fffffff));
-        drawRect(x, y + 19, x + w, y + 20, ink);
-        centered(text(key), x + 3, y + 6, w - 6, hot ? TEXT : ink);
+        boolean hot = mx >= x && mx < x + w && hover(mx, my, y, 20);
+        EditorStyle.toolButton(
+            fontRendererObj,
+            x,
+            y,
+            w,
+            20,
+            text(key),
+            enabled,
+            hot,
+            !danger,
+            danger,
+            danger ? EditorStyle.RED : EditorStyle.MINT);
     }
 
     private void statusMessage(String line, int x, int center, int color) {
@@ -804,7 +843,7 @@ public class DoorScreen extends GuiScreen {
             x,
             panel.tuning() ? NEXT - 4 : CONTENT,
             panel.tuning() ? "door.apply" : "door.create",
-            ACCENT,
+            false,
             canSubmit,
             mx,
             my);
@@ -812,7 +851,7 @@ public class DoorScreen extends GuiScreen {
             x + NEXT,
             CONTENT - NEXT,
             confirm == Action.REMOVE ? "door.confirmRemove" : "door.remove",
-            ERROR,
+            true,
             sent == null && !stale,
             mx,
             my);
@@ -825,7 +864,7 @@ public class DoorScreen extends GuiScreen {
             case 0, 1, 2 -> EditorStyle
                 .focus(x + CONTENT - 44, layout.fields + focus * layout.line, 44, layout.fieldHeight());
             case WORLD -> EditorStyle.focus(x, layout.worlds, CONTENT, layout.rows * layout.row);
-            case PAIR, BORDER -> EditorStyle.focus(x + 10, layout.options + (focus - PAIR) * 13, CONTENT - 10, 12);
+            case PAIR, BORDER -> EditorStyle.focus(x, layout.options + (focus - PAIR) * 13, CONTENT, 12);
             case UNLINK -> EditorStyle.focus(x, layout.candidates, CONTENT, layout.pitch);
             case APPLY -> EditorStyle.focus(x, layout.bottom, panel.tuning() ? NEXT - 4 : CONTENT, 20);
             case REMOVE -> EditorStyle.focus(x + NEXT, layout.bottom, CONTENT - NEXT, 20);

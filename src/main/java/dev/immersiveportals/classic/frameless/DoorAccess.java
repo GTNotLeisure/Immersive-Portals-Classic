@@ -13,6 +13,7 @@ import net.minecraftforge.event.entity.player.PlayerInteractEvent.Action;
 import cpw.mods.fml.common.eventhandler.Event.Result;
 import dev.immersiveportals.classic.api.PortalRegistry;
 import dev.immersiveportals.classic.compat.Protection;
+import dev.immersiveportals.classic.core.geom.FramelessShape;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.editor.PortalAnchor;
 import dev.immersiveportals.classic.frameless.DoorReply.Status;
@@ -21,7 +22,7 @@ import dev.immersiveportals.classic.server.SavedColumns;
 
 public class DoorAccess {
 
-    private static final double REACH_SQUARED = 22 * 22;
+    private static final int FLOATING_REACH = DoorPlacement.MAX_DISTANCE + 1;
 
     private DoorAccess() {}
 
@@ -31,12 +32,15 @@ public class DoorAccess {
     }
 
     public static boolean local(EntityPlayerMP player, DoorSite site) {
-        return distanceSquared(site, player.dimension, PortalAnchor.eye(player)) <= REACH_SQUARED;
+        return Double.isFinite(distanceSquared(site, player.dimension, PortalAnchor.eye(player)));
     }
 
     private static double distanceSquared(DoorSite site, int dimension, Vec3D eye) {
-        return site != null && site.valid() && site.dimension() == dimension ? site.base()
-            .distanceSquaredTo(eye) : Double.POSITIVE_INFINITY;
+        if (site == null || !site.valid() || site.dimension() != dimension) return Double.POSITIVE_INFINITY;
+        int reach = site.floating() ? FLOATING_REACH : 22;
+        double distance = site.base()
+            .distanceSquaredTo(eye);
+        return distance <= reach * reach ? distance : Double.POSITIVE_INFINITY;
     }
 
     /**
@@ -50,7 +54,7 @@ public class DoorAccess {
         var eye = PortalAnchor.eye(player);
         double here = distanceSquared(selected.site(), player.dimension, eye);
         double other = distanceSquared(selected.other(), player.dimension, eye);
-        if (Math.min(here, other) > REACH_SQUARED) return null;
+        if (!Double.isFinite(Math.min(here, other))) return null;
         var nearest = other < here ? selected.opposite() : selected;
         var center = nearest.site()
             .frame(nearest.settings(), nearest.centered())
@@ -59,17 +63,18 @@ public class DoorAccess {
     }
 
     public static boolean allowAim(EntityPlayerMP player, DoorAim aim) {
+        if (aim == null) return false;
         var held = player.getHeldItem();
         var site = aim.site();
         if (held == null || !site.valid()) return false;
         var world = DimensionManager.getWorld(site.dimension());
         if (world == null || !world.blockExists(site.x(), site.y(), site.z())) return false;
-        boolean localDim = site.dimension() == player.dimension && player.worldObj == world;
-        if (localDim && aim.segments()
-            .isEmpty()
-            && site.base()
-                .distanceSquaredTo(PortalAnchor.eye(player)) <= 52 * 52
-            && LoadedRay.loaded(world, PortalAnchor.eye(player), site.base()) < 1) return false;
+        if (aim.segments()
+            .isEmpty()) {
+            if (world != player.worldObj || !local(player, site)) return false;
+            if (site.floating() ? !PortalAnchor.clearPath(player, site.base())
+                : LoadedRay.loaded(world, PortalAnchor.eye(player), site.base()) < 1) return false;
+        }
         var hit = aim.hit();
         if (hit == null) return Protection.allowItem(player, world, site.x(), site.z());
         int x = hit.blockX, y = hit.blockY, z = hit.blockZ;
@@ -106,7 +111,7 @@ public class DoorAccess {
             world = DimensionManager.getWorld(site.dimension());
         }
         if (world == null) return null;
-        var footprint = new DoorFootprint(site, settings, site.horizontal());
+        var footprint = new DoorFootprint(site, settings, DoorSite.centered(site, null));
         int rx = footprint.radiusX(0), rz = footprint.radiusZ(0);
         // A wall needs the free slice and its backing, never a speculative column in front.
         int dx = site.mounted() ? -site.face().offsetX : 0;
@@ -129,6 +134,8 @@ public class DoorAccess {
         if (!site.valid() || !enabled(site.dimension())) return Status.WORLD;
         var world = DimensionManager.getWorld(site.dimension());
         if (world == null || !world.blockExists(site.x(), site.y(), site.z())) return Status.UNLOADED;
+        if (settings.range() == FramelessShape.LONG_RANGE && site.horizontal()
+            && !DoorSpace.flat(world, site, settings, false)) return Status.BLOCKED;
         if (!Protection.allowItem(player, world, site.x(), site.z())
             || !Protection.allowEdit(player, world, site.x(), site.y(), site.z())) return Status.DENIED;
         var center = site.frame(settings, centered)

@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.function.DoubleConsumer;
 import java.util.function.IntConsumer;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.gui.GuiTextField;
@@ -37,6 +36,7 @@ import dev.immersiveportals.classic.config.PortalConfig;
 import dev.immersiveportals.classic.core.portal.PortalEdge;
 import dev.immersiveportals.classic.core.portal.PortalFlags;
 import dev.immersiveportals.classic.editor.EditorMessage.Action;
+import dev.immersiveportals.classic.editor.EditorStyle.Control;
 import dev.immersiveportals.classic.editor.PortalPattern.Form;
 import dev.immersiveportals.classic.editor.WandGeometry.Opening;
 import dev.immersiveportals.classic.editor.WandState.Drag;
@@ -1213,37 +1213,5 @@ public class EditorScreen extends GuiScreen {
 
     private void label(String value, int x, int y, int limit, int color) {
         fontRendererObj.drawString(EditorStyle.fit(fontRendererObj, value, limit), left + x, top + y, color);
-    }
-
-    private static class Control extends GuiButton {
-
-        private final Runnable action;
-        private final int color;
-        private final String tip;
-        private boolean active;
-
-        private Control(int id, int x, int y, int width, String label, int color, String tip, Runnable action) {
-            super(id, x, y, width, 18, label);
-            this.color = color;
-            this.tip = tip;
-            this.action = action;
-        }
-
-        @Override
-        public void drawButton(Minecraft mc, int mouseX, int mouseY) {
-            if (!visible) return;
-            field_146123_n = mouseX >= xPosition && mouseX < xPosition + width
-                && mouseY >= yPosition
-                && mouseY < yPosition + height;
-            EditorStyle.button(xPosition, yPosition, width, height, enabled, field_146123_n, active, color);
-            int ink = !enabled ? 0xffa0a0a0 : field_146123_n ? 0xffffffa0 : active ? 0xffffffff : 0xffe0e0e0;
-            if (enabled && color == RED && !active) ink = field_146123_n ? 0xffffaaaa : 0xffff7777;
-            String label = EditorStyle.fit(mc.fontRenderer, displayString, width - 6);
-            mc.fontRenderer.drawStringWithShadow(
-                label,
-                xPosition + (width - mc.fontRenderer.getStringWidth(label)) / 2,
-                yPosition + 5,
-                ink);
-        }
     }
 }

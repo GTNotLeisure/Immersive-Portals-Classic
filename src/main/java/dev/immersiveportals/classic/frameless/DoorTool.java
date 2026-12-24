@@ -133,6 +133,35 @@ public class DoorTool extends PortalToolItem {
         return Math.max(8, Math.min(PortalConfig.launcherMaxRange, requested));
     }
 
+    public static DoorPlacement floating(ItemStack stack) {
+        return DoorPlacement.read(stack == null ? null : existing(stack));
+    }
+
+    public static int grid(ItemStack stack) {
+        var tag = stack == null ? null : existing(stack);
+        if (tag == null || !tag.hasKey("Grid")) return 2;
+        int grid = tag.getInteger("Grid");
+        return WandState.validGrid(grid) ? grid : 2;
+    }
+
+    protected void configure(EntityPlayerMP player, DoorRequest.Intent intent) {
+        int range = intent.destination();
+        if (!WandState.validGrid(intent.grid()) || kind == Kind.TUNER
+            || (kind == Kind.LAUNCHER ? range != limitRange(range) : range != 0)) return;
+        var stack = player.getHeldItem();
+        var pending = kind == Kind.LAUNCHER ? DoorFlights.pending(player, stack) : null;
+        if (kind == Kind.LAUNCHER) syncLauncher(stack, pending);
+        var tag = data(stack);
+        tag.setInteger("Grid", intent.grid());
+        intent.placement()
+            .write(tag);
+        if (kind == Kind.LAUNCHER) tag.setInteger("Range", range);
+        if (pending == null) settings(stack).sizeOf(intent.settings())
+            .write(tag);
+        stack.setTagInfo(STATE, tag);
+        DoorServer.changed(player);
+    }
+
     public static int launcherRange(ItemStack stack) {
         var tag = existing(stack);
         if (tag != null && tag.hasKey("Range")) {
@@ -250,10 +279,18 @@ public class DoorTool extends PortalToolItem {
         }
         if (selected != null && owner.equals(selected.owner()) && !selected.launcher()) {
             var saved = savedSite(stack);
-            if (saved != null && (saved.equals(selected.site()) || saved.equals(selected.other()))) return;
+            if (saved != null && (sameSite(saved, selected.site()) || sameSite(saved, selected.other()))) return;
         }
         setSelection(data(stack), null, null);
         DoorServer.changed(player);
+    }
+
+    private static boolean sameSite(DoorSite saved, DoorSite current) {
+        return saved.equals(current) || saved.floating() && current != null
+            && current.floating()
+            && saved.dimension() == current.dimension()
+            && saved.base()
+                .equals(current.base());
     }
 
     @Override
@@ -315,7 +352,18 @@ public class DoorTool extends PortalToolItem {
             }
         } else {
             var size = settings(stack);
+            int grid = grid(stack);
+            lines.add(
+                EnumChatFormatting.GOLD
+                    + EditorStyle.text("tool.snap", EditorStyle.text(WandState.snapKey(grid), grid)));
             lines.add(EnumChatFormatting.AQUA + EditorStyle.text("projector.size", size.width(), size.height()));
+            var placement = floating(stack);
+            if (placement.enabled()) lines.add(
+                EnumChatFormatting.AQUA + EditorStyle.text("tool.floating")
+                    + " · "
+                    + EditorStyle.text("tool.distance")
+                    + " "
+                    + PortalReport.number(placement.distance()));
             if (kind == Kind.LAUNCHER) {
                 lines.add(EnumChatFormatting.GOLD + EditorStyle.text("launcher.range", launcherRange(stack)));
                 if (site != null) lines.add(EnumChatFormatting.YELLOW + EditorStyle.text("launcher.locked"));
@@ -332,9 +380,9 @@ public class DoorTool extends PortalToolItem {
                 site.z()));
         if (!showControls(lines)) return;
         switch (kind) {
-            case ANCHOR -> controls(lines, "anchor.use");
+            case ANCHOR -> controls(lines, "tool.settings", "anchor.use", "anchor.clear");
             case LAUNCHER -> {
-                controls(lines, "launcher.use", "launcher.clear");
+                controls(lines, "tool.settings", "launcher.use", "launcher.clear");
                 if (site == null) controls(lines, "launcher.height", "launcher.width");
                 controls(lines, "launcher.extra");
             }
@@ -360,7 +408,7 @@ public class DoorTool extends PortalToolItem {
 
     @Override
     public boolean onLeftClickEntity(ItemStack stack, EntityPlayer player, Entity target) {
-        return kind == Kind.TUNER;
+        return true;
     }
 
     @Override

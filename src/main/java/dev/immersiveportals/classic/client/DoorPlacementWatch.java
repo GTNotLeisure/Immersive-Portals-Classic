@@ -33,21 +33,22 @@ public class DoorPlacementWatch implements AutoCloseable {
             this.site = site;
             center = site.frame(settings, centered)
                 .origin();
-            radius = launcher ? LauncherPreview.SEARCH_RADIUS : PLACEMENT_RADIUS;
+            boolean search = launcher && !site.floating();
+            radius = search ? LauncherPreview.SEARCH_RADIUS : PLACEMENT_RADIUS;
             var footprint = new DoorFootprint(site, settings, centered);
             /*
              * Include one neighbor beyond the backing layer for connected shapes.
              */
-            int margin = 1 + (launcher ? DoorCandidates.SHOT_RADIUS : 0);
-            int vertical = 1 + (launcher ? DoorCandidates.shotVertical(site) : 0);
+            int margin = 1 + (search ? DoorCandidates.SHOT_RADIUS : 0);
+            int vertical = 1 + (search ? DoorCandidates.shotVertical(site) : 0) + (site.horizontal() ? 1 : 0);
             int rx = footprint.radiusX(1) + margin;
             int rz = footprint.radiusZ(1) + margin;
             minX = site.x() - rx;
             maxX = site.x() + rx;
             minZ = site.z() - rz;
             maxZ = site.z() + rz;
-            minY = Math.max(0, site.y() - vertical - (site.horizontal() ? 1 : 0));
-            maxY = Math.min(255, site.y() + vertical + (site.horizontal() ? 1 : footprint.height() - 1));
+            minY = Math.max(0, footprint.minY() - vertical);
+            maxY = Math.min(255, footprint.minY() + vertical + footprint.height() - 1);
             if (world instanceof RemoteBlocks remote) {
                 revisions = new long[((maxX >> 4) - (minX >> 4) + 1) * ((maxY >> 4) - (minY >> 4) + 1)
                     * ((maxZ >> 4) - (minZ >> 4) + 1)];
@@ -139,10 +140,10 @@ public class DoorPlacementWatch implements AutoCloseable {
             int rx = footprint.radiusX(1), rz = footprint.radiusZ(1);
             changed(
                 site.x() - rx,
-                site.y() - 1,
+                footprint.minY() - 1,
                 site.z() - rz,
                 site.x() + rx,
-                site.y() + footprint.height(),
+                footprint.minY() + footprint.height(),
                 site.z() + rz);
         }
     }

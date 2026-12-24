@@ -180,6 +180,10 @@ public class TravelMessage implements IMessage {
         return seamless && PortalConfig.seamlessTravel;
     }
 
+    public boolean boundary() {
+        return boundary;
+    }
+
     public Vec3D position() {
         return position;
     }

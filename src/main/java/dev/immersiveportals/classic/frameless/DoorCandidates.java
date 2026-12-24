@@ -22,7 +22,8 @@ public class DoorCandidates {
     }
 
     public static DoorCandidates forShot(DoorSite origin) {
-        return new DoorCandidates(origin, SHOT_RADIUS, shotVertical(origin));
+        return origin.floating() ? new DoorCandidates(origin, 0, 0)
+            : new DoorCandidates(origin, SHOT_RADIUS, shotVertical(origin));
     }
 
     public static int shotVertical(DoorSite origin) {

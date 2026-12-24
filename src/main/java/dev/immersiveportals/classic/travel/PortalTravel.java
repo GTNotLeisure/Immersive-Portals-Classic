@@ -2095,6 +2095,31 @@ public class PortalTravel {
         remember(player, group, null, tick, -1);
     }
 
+    private static double sillRise(WorldServer world, PortalSnapshot portal, Arrival blocked,
+        Map<Entity, Entity> companions) {
+        if (!(portal.shape() instanceof FramelessShape shape) || !shape.exitMounted()
+            || !PortalContact.horizontal(
+                portal.frame()
+                    .normal())
+            || !PortalContact.axialWall(
+                blocked.exitPlane()
+                    .normal()))
+            return 0;
+        var entity = blocked.entity();
+        var body = PortalSweep.body(entity, blocked.exit());
+        double feet = blocked.exit()
+            .y() - entity.yOffset
+            + PortalRelations.seatDepth(entity);
+        double top = feet;
+        for (var box : world.getCollidingBoundingBoxes(entity, body)) {
+            if (box.minY > body.minY || !box.intersectsWith(body)
+                || PortalSweep.companionBox(companions, box)
+                || !PortalSweep.blocks(body, box, blocked.exitPlane())) continue;
+            top = Math.max(top, box.maxY);
+        }
+        return top <= (body.minY + body.maxY) * .5 ? top - feet : 0;
+    }
+
     /**
      * When part of a portal exit is obstructed by a slab, corner block, or flush wall, tries small
      * aperture-bounded nudges (outward clearance, step-up, and lateral slide) so entities cross
@@ -2109,7 +2134,8 @@ public class PortalTravel {
         Vec3D uAxis = warp.applyDirection(tangent.axisU());
         Vec3D vAxis = warp.applyDirection(tangent.axisV());
         double halfW = Math.max(0.2, blocked.entity().width * 0.5);
-        double[] nudges = {
+        double rise = sillRise(world, portal, blocked, companions);
+        double[] nudges = { 0, 0, 0, rise,
             // 1. Outward clearance along exit normal
             0.08, 0, 0, 0, 0.22, 0, 0, 0, 0.40, 0, 0, 0, 0.60, 0, 0, 0,
             // 2. Step-up for slabs/sills at the bottom of the exit
@@ -2119,7 +2145,7 @@ public class PortalTravel {
             0, halfW * 0.6, 0, 0.10, 0, -halfW * 0.6, 0, 0.25, halfW * 0.9, 0, 0.25, 0.25, -halfW * 0.9, 0, 0.25 };
         var reverse = warp.inverse();
         var recovered = new ArrayList<Arrival>(arrivals.size());
-        for (int i = 0; i < nudges.length; i += 4) {
+        for (int i = rise > 0 ? 0 : 4; i < nudges.length; i += 4) {
             Vec3D shift = outward.mul(nudges[i])
                 .addScaled(uAxis, nudges[i + 1])
                 .addScaled(vAxis, nudges[i + 2])
