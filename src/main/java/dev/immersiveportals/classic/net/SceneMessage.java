@@ -506,7 +506,9 @@ public class SceneMessage implements IMessage {
                 world.getWorldTime(),
                 world.getTotalWorldTime(),
                 world.getCelestialAngle(1),
-                world.getMoonPhase(),
+                world.provider.getMoonPhase(
+                    world.getWorldInfo()
+                        .getWorldTime()),
                 world.getRainStrength(1),
                 Math.max(0, Math.min(15, world.skylightSubtracted)),
                 world.provider.lightBrightnessTable,
