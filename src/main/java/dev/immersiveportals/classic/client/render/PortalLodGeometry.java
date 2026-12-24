@@ -1,5 +1,7 @@
 package dev.immersiveportals.classic.client.render;
 
+import java.util.Arrays;
+
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.init.Blocks;
@@ -22,7 +24,7 @@ public class PortalLodGeometry {
     private final Tile tile;
     private final int scale;
     private final PortalLodPlan.Coverage coverage;
-    private final long[] occupied;
+    private final short[] cells;
 
     private record Style(Block block, int meta, int pass, int emission, int tint, IIcon[] icons) {
 
@@ -73,18 +75,33 @@ public class PortalLodGeometry {
     }
 
     public PortalLodGeometry(Tile tile, int scale, PortalLodPlan.Coverage coverage) {
-        this(tile, scale, coverage, null);
+        this(tile, scale, coverage, false);
     }
 
-    protected PortalLodGeometry(Tile tile, int scale, PortalLodPlan.Coverage coverage, long[] occupied) {
+    protected PortalLodGeometry(Tile tile, int scale, PortalLodPlan.Coverage coverage, boolean dynamic) {
         this.tile = tile;
         this.scale = scale;
         this.coverage = coverage;
-        this.occupied = occupied;
+        cells = dynamic ? new short[tile.faces().length + MAX_DETAIL_QUADS] : null;
+    }
+
+    protected static long[] occupancy(Tile tile) {
+        var occupied = new long[8];
+        for (long face : tile.faces()) {
+            int x = (int) (face >>> 2) & 7;
+            int z = (int) (face >>> 7) & 7;
+            int y = (int) (face >>> 12) & 7;
+            occupied[y] |= 1L << (x + z * 8);
+        }
+        return occupied;
     }
 
     public int scale() {
         return scale;
+    }
+
+    protected short[] cells(int vertices) {
+        return cells == null ? null : Arrays.copyOf(cells, vertices >> 2);
     }
 
     public void emit(DirectTessellator tess, PortalCompatibility.Materials materials, int pass) {
@@ -98,8 +115,7 @@ public class PortalLodGeometry {
             int x = (int) face & 31;
             int z = (int) (face >>> 5) & 31;
             int y = (int) (face >>> 10) & 31;
-            if (pass == 0 && occupied != null) occupied[y >> 2] |= 1L << ((x >> 2) + (z >> 2) * 8);
-            if (coverage.covered(x, y, z)) continue;
+            if (cells == null && coverage.covered(x, y, z)) continue;
             int id = RoxyLodFaces.block(face);
             var style = (Style) styles.lookup(id);
             if (style == null) {
@@ -142,6 +158,10 @@ public class PortalLodGeometry {
                 quad(tess, icon, side, x * scale, y * scale, z * scale, columns * scale, rows * scale);
             }
             if (materials != null) materials.writeDistant(tess, first, style.block(), style.meta());
+            if (cells != null) {
+                short cell = (short) ((y >> 2) << 6 | (z >> 2) << 3 | (x >> 2));
+                Arrays.fill(cells, first >> 2, tess.getVertexCount() >> 2, cell);
+            }
         }
     }
 

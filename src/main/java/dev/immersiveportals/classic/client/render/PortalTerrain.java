@@ -81,4 +81,8 @@ public interface PortalTerrain {
     public default Iterable<? extends Entity> entities(int dimension) {
         return List.of();
     }
+
+    public default Iterable<? extends Entity> renderEntities(int dimension) {
+        return entities(dimension);
+    }
 }

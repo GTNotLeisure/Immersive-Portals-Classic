@@ -11,16 +11,21 @@ import net.minecraft.entity.Entity;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 
+import com.google.common.collect.Iterables;
+
 import dev.immersiveportals.classic.client.render.PortalRemoteLod;
 import dev.immersiveportals.classic.client.render.PortalTerrain;
+import dev.immersiveportals.classic.config.PortalConfig;
 import dev.immersiveportals.classic.net.ColumnPos;
 import dev.immersiveportals.classic.net.SceneAppearance;
+import dev.immersiveportals.classic.net.SceneMessage;
 import dev.immersiveportals.classic.net.SceneMessage.Actor;
 import dev.immersiveportals.classic.net.SceneMessage.Atmosphere;
 import dev.immersiveportals.classic.net.SectionData;
 import dev.immersiveportals.classic.net.TileDescriptions;
 import dev.immersiveportals.classic.net.TileEventMessage.Change;
 import dev.immersiveportals.classic.portal.LoadedRay;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
 public class RemoteTerrain implements PortalTerrain {
 
@@ -31,6 +36,9 @@ public class RemoteTerrain implements PortalTerrain {
     private int selectedDimension;
     private long revision;
     private final Set<ColumnPos> deferredRemovals = new HashSet<>();
+    private final Int2ObjectOpenHashMap<Entity> departures = new Int2ObjectOpenHashMap<>();
+    private int sourceDimension;
+    private int destinationDimension;
 
     private RemoteBlocks lookup(int dimension) {
         /*
@@ -90,6 +98,40 @@ public class RemoteTerrain implements PortalTerrain {
         return world == null ? List.of()
             : world.actors()
                 .entities();
+    }
+
+    /*
+     * The camera can look back before the first source scene arrives. Only the renderer sees these actors.
+     */
+    protected void depart(Minecraft client, int source, int destination) {
+        departures.clear();
+        sourceDimension = source;
+        destinationDimension = destination;
+        var world = client.theWorld;
+        var player = client.thePlayer;
+        var remote = lookup(source);
+        int reach = (Math.min(client.gameSettings.renderDistanceChunks, PortalConfig.remoteRadius) + 1) * 16;
+        for (var entity : world.getLoadedEntityList()) {
+            if (entity == player || entity == player.ridingEntity
+                || entity == player.riddenByEntity
+                || entity.isDead
+                || entity.worldObj != world
+                || entity.dimension != source
+                || entity.getDistanceSqToEntity(player) > reach * reach) continue;
+            int id = entity.getEntityId();
+            if (world.getEntityByID(id) != entity || remote != null && remote.actors()
+                .entity(id) != null) continue;
+            departures.put(id, entity);
+            if (departures.size() == SceneMessage.LIMIT) break;
+        }
+    }
+
+    @Override
+    public Iterable<? extends Entity> renderEntities(int dimension) {
+        var current = entities(dimension);
+        if (departures.isEmpty() || dimension != sourceDimension || !PortalHandoff.showActors(destinationDimension))
+            return current;
+        return Iterables.concat(current, departures.values());
     }
 
     @Override
@@ -165,7 +207,11 @@ public class RemoteTerrain implements PortalTerrain {
     public void scene(int dimension, Atmosphere sky, List<Actor> actors, Map<Integer, SceneAppearance> appearances) {
         var world = worlds.get(dimension);
         if (world == null && !actors.isEmpty()) world = worlds.computeIfAbsent(dimension, RemoteBlocks::new);
-        if (world != null) world.scene(sky, actors, appearances);
+        if (world == null) return;
+        world.scene(sky, actors, appearances);
+        if (dimension == sourceDimension && !departures.isEmpty()) {
+            for (var actor : actors) departures.remove(actor.id());
+        }
     }
 
     public void crossing(int source, int previous, Actor actor) {
@@ -173,6 +219,10 @@ public class RemoteTerrain implements PortalTerrain {
     }
 
     public void crossing(int source, int previous, Actor actor, SceneAppearance appearance) {
+        if (!departures.isEmpty()) {
+            if (source == sourceDimension && previous >= 0) departures.remove(previous);
+            if (actor != null && actor.dimension() == sourceDimension) departures.remove(actor.id());
+        }
         // A single client-thread task replaces both sides before the next render pass.
         if (previous >= 0 && (actor == null || source != actor.dimension())) {
             var old = worlds.get(source);
@@ -204,6 +254,7 @@ public class RemoteTerrain implements PortalTerrain {
     }
 
     public void tick() {
+        if (!departures.isEmpty() && !PortalHandoff.showActors(destinationDimension)) departures.clear();
         if (!deferredRemovals.isEmpty()) {
             deferredRemovals.removeIf(pos -> {
                 if (PortalHandoff.retain(pos)) return false;
@@ -219,6 +270,7 @@ public class RemoteTerrain implements PortalTerrain {
     }
 
     public void clear() {
+        departures.clear();
         selected = null;
         updateThread = null;
         for (var world : worlds.values()) world.releaseColumns();

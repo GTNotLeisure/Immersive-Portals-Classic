@@ -86,7 +86,7 @@ public class PortalEnvironment {
                     : snapshot == null ? terrain.rainStrength(dimension) : snapshot.rain())
             : 0;
         weather = PortalWeather.create(terrain, dimension, eye, exit, rain);
-        thunder = local ? thunder(current) : snapshot == null ? 0 : snapshot.thunder();
+        thunder = !sky ? 0 : local ? thunder(current) : snapshot == null ? 0 : snapshot.thunder();
         float storm = rain * thunder;
         float flash = !sky ? 0 : local ? clamp(current.lastLightningBolt - partialTicks) : lightning() == null ? 0 : 1;
         float elevation = (float) Math.cos(angle * Math.PI * 2);

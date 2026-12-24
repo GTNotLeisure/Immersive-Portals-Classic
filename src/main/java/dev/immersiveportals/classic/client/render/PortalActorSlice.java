@@ -113,11 +113,9 @@ public class PortalActorSlice {
                 collect(entity, area, null, null, accept);
             }
         }
-        var snapshot = terrain.blocks(dimension);
-        if (snapshot == null) return;
         var live = local ? client.theWorld : null;
-        for (var entity : terrain.entities(dimension)) {
-            if (!PortalPlayerPass.replaces(viewer, entity)) collect(entity, area, snapshot, live, accept);
+        for (var entity : terrain.renderEntities(dimension)) {
+            if (!PortalPlayerPass.replaces(viewer, entity)) collect(entity, area, entity.worldObj, live, accept);
         }
     }
 

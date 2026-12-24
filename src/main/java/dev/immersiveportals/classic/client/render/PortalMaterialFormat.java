@@ -75,10 +75,15 @@ public class PortalMaterialFormat implements PortalCompatibility.Materials {
     }
 
     public static void draw(IVertexArrayObject geometry) {
+        draw(geometry, -1);
+    }
+
+    protected static void draw(IVertexArrayObject geometry, int count) {
         // The FFP fallback would read indices back and derive a second set of tangents and UVs.
         FfpExtendedAttribs.beginInternalDraw();
         try {
-            geometry.draw();
+            if (count < 0) geometry.draw();
+            else geometry.draw(0, count);
         } finally {
             FfpExtendedAttribs.endInternalDraw();
         }

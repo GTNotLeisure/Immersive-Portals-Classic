@@ -89,6 +89,14 @@ public class ClientPortals {
         return INDEX;
     }
 
+    public static List<PortalIndex.WeatherFace> weather(int dimension) {
+        return INDEX.weather(dimension);
+    }
+
+    public static List<PortalIndex.WeatherFace> weather(int dimension, int x, int z) {
+        return INDEX.weather(dimension, x, z);
+    }
+
     public static PortalFace attached(UUID surface) {
         return INDEX.attached(surface);
     }

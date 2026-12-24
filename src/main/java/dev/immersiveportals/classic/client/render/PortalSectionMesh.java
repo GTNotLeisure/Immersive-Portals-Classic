@@ -51,6 +51,7 @@ import com.gtnewhorizon.gtnhlib.client.renderer.vertex.VertexFormat;
 import cpw.mods.fml.common.Optional;
 import dev.immersiveportals.classic.ImmersivePortals;
 import dev.immersiveportals.classic.client.RemoteBlocks;
+import dev.immersiveportals.classic.client.render.PortalLodPlan.Coverage;
 import dev.immersiveportals.classic.compat.Mods;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.mixins.early.AccessorWorldRenderPass;
@@ -75,6 +76,8 @@ public class PortalSectionMesh implements AutoCloseable {
     private final List<PortalStaticTile> staticTiles = new ArrayList<>();
     private short[] departureTiles;
     private PortalTranslucency translucency;
+    private LodIndices[] lodIndices;
+    private Coverage coverage;
     private boolean tileGeometry;
     private boolean tileDependent;
     private int patchedBytes = -1;
@@ -92,6 +95,48 @@ public class PortalSectionMesh implements AutoCloseable {
 
     public PortalSectionMesh(PortalLodGeometry lod, int x, int y, int z) {
         this(null, lod, null, x, y, z, null);
+    }
+
+    /*
+     * A view borrows the tile's buffers. Its mask stays immutable through deferred and sibling draws.
+     */
+    protected PortalSectionMesh(PortalSectionMesh tile, Coverage mask) {
+        x = tile.x;
+        y = tile.y;
+        z = tile.z;
+        halfExtent = tile.halfExtent;
+        cut = false;
+        sprites = tile.sprites;
+        translucency = tile.translucency;
+        lodIndices = tile.lodIndices;
+        coverage = mask;
+        for (int pass = 0; pass < geometry.length; pass++) {
+            var indices = lodIndices[pass];
+            if (indices != null && mask.exposes(indices.occupied)) geometry[pass] = tile.geometry[pass];
+        }
+    }
+
+    private static class LodIndices {
+
+        private static final PortalTranslucency.Scratch SCRATCH = new PortalTranslucency.Scratch();
+        private final short[] cells;
+        private final long[] occupied = new long[8];
+        private Coverage applied = new Coverage(0);
+        private int count;
+
+        private LodIndices(short[] cells) {
+            this.cells = cells;
+            count = cells.length * 6;
+            for (int cell : cells) occupied[cell >> 6] |= 1L << (cell & 63);
+        }
+
+        private int select(Coverage mask, PortalTranslucency sorted, boolean reordered) {
+            if (reordered || !applied.equals(mask)) {
+                count = PortalTranslucency.upload(SCRATCH, sorted, cells, mask);
+                applied = mask;
+            }
+            return count;
+        }
     }
 
     public PortalSectionMesh(IBlockAccess blocks, PortalCutFaces faces, int x, int y, int z) {
@@ -160,6 +205,14 @@ public class PortalSectionMesh implements AutoCloseable {
             else lod.emit(tess, materials, pass);
             tess.draw();
             if (tess.isEmpty()) return;
+            if (lod != null) {
+                var cells = lod.cells(tess.getVertexCount());
+                if (cells != null) {
+                    if (lodIndices == null) lodIndices = new LodIndices[2];
+                    lodIndices[pass] = new LodIndices(cells);
+                    bytes += cells.length * Short.BYTES + 8 * Long.BYTES;
+                }
+            }
             // The main tessellator may have left its shared byte buffer at a nonzero offset.
             tess.getWriteBuffer()
                 .position(0);
@@ -339,7 +392,8 @@ public class PortalSectionMesh implements AutoCloseable {
         try {
             var format = tess.getVertexFormat();
             var data = tess.getWriteBuffer();
-            if (!sortable && vertices <= FixedGeometry.CAPACITY && VAOManager.isVaoEnabled()) {
+            boolean mutable = sortable || lodIndices != null;
+            if (!mutable && vertices <= FixedGeometry.CAPACITY && VAOManager.isVaoEnabled()) {
                 boolean incremental = pass == 0 && tileGeometry && (data.remaining() & 7) == 0;
                 if (incremental && prior != null) patchedBytes = prior.patch(format, data, count);
                 geometry[pass] = incremental && patchedBytes >= 0 ? prior
@@ -348,9 +402,9 @@ public class PortalSectionMesh implements AutoCloseable {
                 bytes += vertices * format.getVertexSize() + count * Short.BYTES;
                 return;
             }
-            IndexBuffer indices = sortable ? new IndexBuffer() : IndexBuffer.convertQuadsToTrigs(vertices);
+            IndexBuffer indices = mutable ? new IndexBuffer() : IndexBuffer.convertQuadsToTrigs(vertices);
             try {
-                if (sortable) indices.upload(vertices);
+                if (mutable) indices.upload(vertices);
                 bytes += vertices * format.getVertexSize() + count * indices.getDataSize();
                 // Take ownership before either the client attribute stack or the tessellator is restored.
                 geometry[pass] = VAOManager.isVaoEnabled()
@@ -500,6 +554,11 @@ public class PortalSectionMesh implements AutoCloseable {
         }
 
         @Override
+        public void draw(int first, int count) {
+            GL11.glDrawElements(GL11.GL_TRIANGLES, count, indices.getDataType(), (long) first * indices.getDataSize());
+        }
+
+        @Override
         public void delete() {
             try {
                 indices.delete();
@@ -584,7 +643,7 @@ public class PortalSectionMesh implements AutoCloseable {
     }
 
     public boolean hasContents() {
-        return bytes > 0 || hasTiles();
+        return coverage != null ? hasOpaque() || hasTranslucent() : bytes > 0 || hasTiles();
     }
 
     // RenderBlocks emits brightness and color, but leaves normals unset for most cube faces.
@@ -761,11 +820,19 @@ public class PortalSectionMesh implements AutoCloseable {
             GL11.glTranslated(x - eye.x(), y - eye.y(), z - eye.z());
             vao.bind();
             try {
-                if (pass == 1 && translucency != null && scratch != null) {
-                    translucency.update(scratch, eye, x, y, z);
+                if (coverage != null) {
+                    var sorted = pass == 1 ? translucency : null;
+                    boolean changed = sorted != null && scratch != null && sorted.sort(scratch, eye, x, y, z);
+                    int count = lodIndices[pass].select(coverage, sorted, changed);
+                    if (materialGeneration >= 0) PortalCompatibility.drawMaterials(vao, count);
+                    else vao.draw(0, count);
+                } else {
+                    if (pass == 1 && translucency != null && scratch != null) {
+                        translucency.update(scratch, eye, x, y, z);
+                    }
+                    if (materialGeneration >= 0) PortalCompatibility.drawMaterials(vao);
+                    else vao.draw();
                 }
-                if (materialGeneration >= 0) PortalCompatibility.drawMaterials(vao);
-                else vao.draw();
                 if (TRACE && pass == 0) submittedAt = System.nanoTime();
             } finally {
                 if (unbind) vao.unbind();
@@ -781,6 +848,8 @@ public class PortalSectionMesh implements AutoCloseable {
         var transparent = geometry[1];
         geometry[0] = geometry[1] = null;
         translucency = null;
+        lodIndices = null;
+        if (coverage != null) return;
         tiles.clear();
         staticTiles.clear();
         departureTiles = null;

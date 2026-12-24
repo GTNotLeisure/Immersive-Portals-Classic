@@ -147,6 +147,14 @@ public class PortalRegistry extends WorldSavedData {
         return index.hasFaces(dimension);
     }
 
+    public List<PortalIndex.WeatherFace> weather(int dimension) {
+        return index.weather(dimension);
+    }
+
+    public List<PortalIndex.WeatherFace> weather(int dimension, int x, int z) {
+        return index.weather(dimension, x, z);
+    }
+
     public List<PortalFace> facesIn(int dimension, Box3D area) {
         return index.facesIn(dimension, area);
     }

@@ -42,6 +42,9 @@ public enum Mixins implements IMixins {
             "MixinPortalPlayerManager",
             "MixinPortalDelivery",
             "MixinPortalActiveChunks",
+            "MixinPortalPrecipitation",
+            "MixinPortalWeatherTick",
+            "MixinPortalRainFire",
             "MixinPortalPistonEvent",
             "MixinPortalPiston",
             "MixinPortalProjectile",
@@ -231,6 +234,7 @@ public enum Mixins implements IMixins {
             "MixinPortalEffectRenderer",
             "MixinPortalParticleFactory",
             "MixinPortalParticleWorld",
+            "MixinPortalWeather",
             "MixinPortalTerrain",
             "MixinPortalChunkCache",
             "MixinPortalSceneLookup",
@@ -249,6 +253,7 @@ public enum Mixins implements IMixins {
             "MixinPortalRendererReload",
             "MixinPortalShaderPack",
             "MixinPortalSky",
+            "MixinPortalWeatherColumns",
             "MixinPortalWorldInfo",
             "MixinPortalModelView",
             "MixinPortalBiome",
@@ -324,6 +329,23 @@ public enum Mixins implements IMixins {
         .addRequiredMod(Mods.JourneyMap)
         .setApplyIf(Mods::journeyMapMonitor)
         .setPhase(Phase.LATE)),
+    HYDRO_WEATHER(new MixinBuilder().addCommonMixins("AccessorPortalHydroServer", "MixinPortalHydroRain")
+        .addRequiredMod(Mods.HydroEnergy)
+        .setApplyIf(() -> Mods.HydroEnergy.isVersion("1.4.26"))
+        .setPhase(Phase.LATE)),
+    RAIL_TANK_WEATHER(new MixinBuilder().addCommonMixins("MixinPortalRailTankRain")
+        .addRequiredMod(Mods.Railcraft)
+        .setApplyIf(() -> Mods.Railcraft.atLeast("9.17.34"))
+        .setPhase(Phase.LATE)),
+    RAIL_TANK_RATE(new MixinBuilder().addClientMixins("MixinPortalRailTankRate")
+        .addRequiredMod(Mods.Railcraft)
+        .addRequiredMod(Mods.WailaPlugins)
+        .setApplyIf(() -> Mods.Railcraft.atLeast("9.17.34") && Mods.WailaPlugins.isVersion("0.7.2"))
+        .setPhase(Phase.LATE)),
+    QUARRY_WEATHER(new MixinBuilder().addCommonMixins("MixinPortalQuarryRain")
+        .addRequiredMod(Mods.BuildCraftBuilders)
+        .setApplyIf(() -> Mods.BuildCraftBuilders.atLeast("7.1.64"))
+        .setPhase(Phase.LATE)),
     WATER_LIGHTING(new MixinBuilder().addClientMixins("MixinPortalWaterLighting")
         .addRequiredMod(Mods.HydroEnergy)
         .addRequiredMod(Mods.EndlessIDs)
@@ -362,6 +384,15 @@ public enum Mixins implements IMixins {
         .addClientMixins("MixinPortalModularTravel", "MixinPortalModularClientOpen")
         .addRequiredMod(Mods.ModularUI2)
         .setApplyIf(Mods::modularMenus)
+        .setPhase(Phase.LATE)),
+    GT_WEATHER(new MixinBuilder()
+        .addCommonMixins(
+            "MixinPortalGTRain",
+            "MixinPortalGTLightningRod",
+            "MixinPortalGTDrain",
+            "MixinPortalGTPollution")
+        .addRequiredMod(Mods.GregTech)
+        .setApplyIf(() -> Mods.GregTech.atLeast("5.09.52.518"))
         .setPhase(Phase.LATE)),
     GT_ENERGY(new MixinBuilder().addCommonMixins("MixinPortalGTEnergy")
         .addRequiredMod(Mods.GregTech)
@@ -548,6 +579,10 @@ public enum Mixins implements IMixins {
         .addClientMixins("MixinPortalReactorControls")
         .addRequiredMod(Mods.DraconicEvolution)
         .setApplyIf(Mods::reactorMenus)
+        .setPhase(Phase.LATE)),
+    FORESTRY_WEATHER(new MixinBuilder().addCommonMixins("MixinPortalRainTank", "MixinPortalFarmRain")
+        .addRequiredMod(Mods.Forestry)
+        .setApplyIf(() -> Mods.Forestry.atLeast("4.11.42"))
         .setPhase(Phase.LATE)),
     FORESTRY_MENUS(new MixinBuilder().addCommonMixins("MixinPortalTradeRequest")
         .addClientMixins("MixinPortalTradeName")

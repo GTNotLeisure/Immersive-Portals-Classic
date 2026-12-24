@@ -89,6 +89,10 @@ public class PortalBoundaries {
         return nearbyColumn(world, x, y, z) != null;
     }
 
+    public static PortalRegistry weatherRegistry() {
+        return Thread.currentThread() == server ? current : null;
+    }
+
     private static Column nearbyColumn(WorldServer world, int x, int y, int z) {
         if (Thread.currentThread() != server || !enabled
             || !PortalConfig.useThroughPortals

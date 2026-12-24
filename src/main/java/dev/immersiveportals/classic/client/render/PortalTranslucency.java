@@ -8,6 +8,7 @@ import org.lwjgl.opengl.GL15;
 
 import com.gtnewhorizon.gtnhlib.client.renderer.DirectTessellator;
 
+import dev.immersiveportals.classic.client.render.PortalLodPlan.Coverage;
 import dev.immersiveportals.classic.core.math.Vec3D;
 
 public class PortalTranslucency {
@@ -43,7 +44,6 @@ public class PortalTranslucency {
     private final float minX, minY, minZ, maxX, maxY, maxZ;
     private int[] order;
     private int[] alternateOrder;
-    private final boolean wide;
     private Vec3D previousEye;
     private Vec3D alternateEye;
 
@@ -52,7 +52,6 @@ public class PortalTranslucency {
         int stride = tessellator.getVertexFormat()
             .getVertexSize();
         ByteBuffer data = tessellator.getWriteBuffer();
-        wide = count > 65536;
         order = new int[count / 4];
         Arrays.setAll(order, i -> i);
         centers = new float[order.length * 3];
@@ -86,18 +85,21 @@ public class PortalTranslucency {
      * Called with the mesh VAO and its mutable index buffer bound.
      */
     public void update(Scratch scratch, Vec3D eye, int originX, int originY, int originZ) {
+        if (sort(scratch, eye, originX, originY, originZ)) upload(scratch, this, null, null);
+    }
+
+    protected boolean sort(Scratch scratch, Vec3D eye, int originX, int originY, int originZ) {
         float x = (float) (eye.x() - originX);
         float y = (float) (eye.y() - originY);
         float z = (float) (eye.z() - originZ);
         boolean near = x >= minX && x <= maxX && y >= minY && y <= maxY && z >= minZ && z <= maxZ;
         double threshold = near ? 1.0 / 4096 : 1;
-        if (previousEye != null && previousEye.distanceSquaredTo(eye) < threshold) return;
+        if (previousEye != null && previousEye.distanceSquaredTo(eye) < threshold) return false;
         boolean returning = alternateEye != null && alternateEye.distanceSquaredTo(eye) < threshold;
         if (returning && alternateOrder != null) {
-            upload(scratch, alternateOrder);
             // Keep the eye that actually produced each ordering, so small movements eventually cause a resort.
             swapOrders();
-            return;
+            return true;
         }
 
         int count = order.length;
@@ -119,10 +121,9 @@ public class PortalTranslucency {
         // Nearby glass needs sub-block precision, but small movements rarely change the draw order.
         if (!changed) {
             previousEye = eye;
-            return;
+            return false;
         }
         Arrays.sort(scratch.order, 0, count);
-        upload(scratch, null);
         // Allocate a second CPU order only after two distinct views alternate on this particular mesh.
         // Both views still use a single VAO and index buffer.
         if (returning && alternateOrder == null) alternateOrder = new int[count];
@@ -130,6 +131,7 @@ public class PortalTranslucency {
         else swapOrders();
         for (int i = 0; i < count; i++) order[i] = (int) scratch.order[i];
         previousEye = eye;
+        return true;
     }
 
     private void swapOrders() {
@@ -141,11 +143,18 @@ public class PortalTranslucency {
         alternateEye = oldEye;
     }
 
-    private void upload(Scratch scratch, int[] cached) {
-        int count = order.length;
+    protected static int upload(Scratch scratch, PortalTranslucency sorted, short[] cells, Coverage coverage) {
+        int[] order = sorted == null ? null : sorted.order;
+        int count = cells == null ? order.length : cells.length;
+        boolean wide = count > 16384;
         ByteBuffer indices = scratch.reserveIndices(count, wide ? 4 : 2);
         for (int i = 0; i < count; i++) {
-            int v = 4 * (cached == null ? (int) scratch.order[i] : cached[i]);
+            int quad = order == null ? i : order[i];
+            if (cells != null) {
+                int cell = cells[quad];
+                if ((coverage.layer(cell >> 6) & (1L << (cell & 63))) != 0) continue;
+            }
+            int v = 4 * quad;
             if (wide) {
                 indices.putInt(v)
                     .putInt(v + 1)
@@ -163,6 +172,7 @@ public class PortalTranslucency {
             }
         }
         indices.flip();
-        GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_DYNAMIC_DRAW);
+        if (indices.hasRemaining()) GL15.glBufferData(GL15.GL_ELEMENT_ARRAY_BUFFER, indices, GL15.GL_DYNAMIC_DRAW);
+        return indices.remaining() / (wide ? 4 : 2);
     }
 }

@@ -44,8 +44,10 @@ public class ApertureProjection {
             .sub(eye);
         axisU = toSource.applyVector(frame.axisU());
         axisV = toSource.applyVector(frame.axisV());
-        var bounds = shape.bounds();
-        if (shape instanceof CylinderShape) offset = offset.addScaled(axisU, bounds.centerU());
+        if (shape instanceof CylinderShape) offset = offset.addScaled(
+            axisU,
+            shape.bounds()
+                .centerU());
         limit(0, 0, 0, 0, 1);
         limit(1, 0, 0, 1, -1);
         box(2, source, eye, offset, axisU, axisV);
@@ -56,10 +58,48 @@ public class ApertureProjection {
             toTarget.applyVector(offset),
             toTarget.applyVector(axisU),
             toTarget.applyVector(axisV));
+        return select(
+            shape,
+            shape instanceof CylinderShape ? toSource.applyVector(frame.normal()) : null,
+            toTarget,
+            accepts);
+    }
+
+    /*
+     * The same patch of the aperture must lie in both columns, with no projection from a viewer.
+     */
+    public boolean intersects(Frame3D frame, Shape2D shape, Warp toTarget, Box3D target) {
+        if (target.isEmpty() || source.isEmpty()) return false;
+        offset = frame.origin();
+        axisU = frame.axisU();
+        axisV = frame.axisV();
+        var normal = frame.normal();
+        boolean curved = shape instanceof CylinderShape;
+        if (curved) offset = offset.addScaled(
+            axisU,
+            shape.bounds()
+                .centerU());
+        limit(0, 0, 0, 0, 0);
+        limit(1, 0, 0, 0, 0);
+        surfaceBox(2, source, offset, axisU, axisV, curved ? null : normal);
+        surfaceBox(
+            8,
+            target,
+            toTarget.applyPoint(offset),
+            toTarget.applyVector(axisU),
+            toTarget.applyVector(axisV),
+            curved ? null
+                : toTarget.applyDirection(normal)
+                    .negate());
+        return select(shape, normal, toTarget, null) != null;
+    }
+
+    private Vec3D select(Shape2D shape, Vec3D normal, Warp toTarget, Predicate<Vec3D> accepts) {
         if (shape instanceof CylinderShape cylinder) {
             if (arc == null) arc = new Arc();
-            return arc.witness(cylinder, toSource.applyVector(frame.normal()), toTarget, accepts);
+            return arc.witness(cylinder, normal, toTarget, accepts);
         }
+        var bounds = shape.bounds();
         rectangle(bounds);
         project(null);
         if (count < 3) return null;
@@ -109,6 +149,25 @@ public class ApertureProjection {
         for (int axis = 0; axis < 3; axis++, index += 2) {
             limit(index, u.get(axis), v.get(axis), start.get(axis), origin.get(axis) - min.get(axis));
             limit(index + 1, -u.get(axis), -v.get(axis), -start.get(axis), max.get(axis) - origin.get(axis));
+        }
+    }
+
+    /*
+     * A planar face exactly on a column wall belongs only to the side open to traffic.
+     */
+    private void surfaceBox(int index, Box3D box, Vec3D start, Vec3D u, Vec3D v, Vec3D facing) {
+        var min = box.corner(0);
+        var max = box.corner(7);
+        for (int axis = 0; axis < 3; axis++, index += 2) {
+            double a = u.get(axis), b = v.get(axis);
+            double low = start.get(axis) - min.get(axis), high = max.get(axis) - start.get(axis);
+            if (facing != null && Math.abs(a) + Math.abs(b) < 1e-12) {
+                a = b = 0;
+                if (Math.abs(low) < 1e-8) low = facing.get(axis) > 0 ? 0 : -1;
+                if (Math.abs(high) < 1e-8) high = facing.get(axis) < 0 ? 0 : -1;
+            }
+            limit(index, a, b, low, 0);
+            limit(index + 1, -a, -b, high, 0);
         }
     }
 
@@ -271,6 +330,7 @@ public class ApertureProjection {
         var ray = offset.addScaled(axisU, u)
             .addScaled(axisV, v);
         if (normal != null) ray = ray.addScaled(normal, z);
+        if (accepts == null) return ray;
         var point = eye.addScaled(ray, 2 / (low + high));
         return source.contains(point) && accepts.test(point) ? point : null;
     }
@@ -291,10 +351,12 @@ public class ApertureProjection {
             double sin = Math.sin(half * .5);
             double end = -2 * radius * sin * sin;
             rectangle(new Rect2D(-width, Math.min(0, end), width, Math.max(0, end)));
-            double u = -offset.dot(axisU) / axisU.lengthSquared();
-            double n = -offset.dot(normal) / normal.lengthSquared();
-            clip(u / radius, 1 + n / radius, n);
-            if (count < 3) return null;
+            if (accepts != null) {
+                double u = -offset.dot(axisU) / axisU.lengthSquared();
+                double n = -offset.dot(normal) / normal.lengthSquared();
+                clip(u / radius, 1 + n / radius, n);
+                if (count < 3) return null;
+            }
             coefficients(2, normal);
             coefficients(8, toTarget.applyVector(normal));
             size = 0;

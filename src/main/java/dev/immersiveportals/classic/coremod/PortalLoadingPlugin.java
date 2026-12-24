@@ -13,6 +13,7 @@ import cpw.mods.fml.relauncher.IFMLLoadingPlugin;
 @IFMLLoadingPlugin.SortingIndex(1001)
 @IFMLLoadingPlugin.TransformerExclusions({ "dev.immersiveportals.classic.coremod.PortalCallbackTransformer",
     "dev.immersiveportals.classic.coremod.PortalAreaTransformer",
+    "dev.immersiveportals.classic.coremod.PortalWeatherTransformer",
     "dev.immersiveportals.classic.coremod.PortalStructureTransformer" })
 public class PortalLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoader {
 

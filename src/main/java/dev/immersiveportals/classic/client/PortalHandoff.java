@@ -144,6 +144,9 @@ public class PortalHandoff {
     }
 
     public static void depart(Minecraft client, TravelMessage message) {
+        if (message.seamless() && PortalConfig.renderEntities && message.source() != message.destination())
+            ClientPortals.terrain()
+                .depart(client, message.source(), message.destination());
         if (message.seamless() && Mods.roxyTerrain()) RoxyWorldPreparation.departing();
         if (message.seamless() && PortalConfig.prepareDimensions && Mods.journeyMapMonitor())
             PortalMapImages.departing();
@@ -384,16 +387,18 @@ public class PortalHandoff {
 
     protected static void trackActor(Entity live) {
         var current = arrival;
-        if (current == null || !current.changedWorld() || LANDING_ACTORS.size() >= SceneMessage.LIMIT) return;
+        if (current == null || !current.changedWorld() || live == Minecraft.getMinecraft().thePlayer) return;
         int id = live.getEntityId();
-        if (!LANDING_ACTORS.containsKey(id) && nearLanding(current, live) && Mods.angelicaRenderer())
-            LANDING_ACTORS.put(id, live);
+        var known = LANDING_ACTORS.get(id);
+        if (known != live && (known != null || LANDING_ACTORS.size() < SceneMessage.LIMIT)
+            && nearLanding(current, live)
+            && Mods.angelicaRenderer()) LANDING_ACTORS.put(id, live);
     }
 
     private static boolean nearLanding(Arrival current, Entity live) {
-        if (!showActors(current, live.dimension) || !inside(current, live.chunkCoordX, live.chunkCoordZ)) return false;
+        if (!retainActor(live.dimension, live.posX, live.posZ)) return false;
         var point = current.point();
-        int reach = 16 * (Math.min(4, current.radius()) + 1);
+        int reach = 16 * (current.radius() + 1);
         return Math.abs(live.posX - point.x()) < reach && Math.abs(live.posY - point.y()) < reach
             && Math.abs(live.posZ - point.z()) < reach;
     }
@@ -402,13 +407,6 @@ public class PortalHandoff {
         if (LANDING_ACTORS.isEmpty() || LANDING_ACTORS.get(live.getEntityId()) != live) return false;
         var current = arrival;
         return current != null && current.changedWorld() && nearLanding(current, live);
-    }
-
-    protected static void actorVisible(Entity live) {
-        /*
-         * Keep the ID claimed so a later scene sample cannot reopen this handoff.
-         */
-        LANDING_ACTORS.put(live.getEntityId(), null);
     }
 
     public static boolean retain(ColumnPos column) {

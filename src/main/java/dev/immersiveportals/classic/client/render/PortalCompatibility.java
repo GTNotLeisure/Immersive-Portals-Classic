@@ -221,6 +221,11 @@ public class PortalCompatibility {
         PortalMaterialFormat.draw(geometry);
     }
 
+    @Optional.Method(modid = Mods.Id.ANGELICA)
+    protected static void drawMaterials(IVertexArrayObject geometry, int count) {
+        PortalMaterialFormat.draw(geometry, count);
+    }
+
     protected static DirectTessellator startBlockCapture(VertexFormat format) {
         if (!directLightingUnavailable && Mods.angelicaRenderer()) {
             try {

@@ -499,13 +499,13 @@ public class PortalTerrainPass implements AutoCloseable {
                 var opening = layer.opening();
                 var eye = layer.camera()
                     .eye();
-                var weather = opening == null || mc.theWorld.provider.hasNoSky ? null
+                var weather = opening == null ? null
                     : PortalWeather.create(
                         terrain,
                         opening.dimension(),
                         eye,
                         opening.exit(),
-                        mc.theWorld.getRainStrength(layer.partialTicks()));
+                        mc.theWorld.provider.hasNoSky ? 0 : mc.theWorld.getRainStrength(layer.partialTicks()));
                 if (opening != null) opening.enter();
                 try {
                     shaders
@@ -602,7 +602,7 @@ public class PortalTerrainPass implements AutoCloseable {
                         terrain,
                         camera,
                         focus == null ? camera.eye() : focus,
-                        Math.min(4, PortalConfig.remoteRadius),
+                        radius,
                         readiness.tileMeshes(visible),
                         partialTicks)
                     : null;

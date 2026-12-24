@@ -224,6 +224,15 @@ public class PortalConfig {
     @Config.DefaultBoolean(true)
     public static boolean explosionsThroughPortals = true;
 
+    @Config.Comment("Let rain, snow and lightning follow open vertical paths through public portals.")
+    @Config.Sync
+    @Config.DefaultBoolean(true)
+    public static boolean weatherThroughPortals = true;
+
+    @Config.Comment("Let GregTech pollution spread between loaded chunks connected by public portals.")
+    @Config.DefaultBoolean(true)
+    public static boolean pollutionThroughPortals = true;
+
     @Config.Comment("Relay weak and strong block power across accessible grid-aligned openings.")
     @Config.DefaultBoolean(true)
     public static boolean redstoneThroughPortals = true;

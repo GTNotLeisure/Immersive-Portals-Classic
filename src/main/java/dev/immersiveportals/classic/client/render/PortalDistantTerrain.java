@@ -242,6 +242,7 @@ public class PortalDistantTerrain implements AutoCloseable {
         private boolean previewSky;
         private boolean missing;
         private long remoteRevision;
+        private PortalSectionMesh surface;
         // Simultaneous entrances can expose different heights of the same tile.
         private Map<Coverage, PortalSectionMesh> meshes = Map.of();
         private long[] occupied;
@@ -275,6 +276,7 @@ public class PortalDistantTerrain implements AutoCloseable {
 
         private int size() {
             int total = faceBytes();
+            if (surface != null) total += surface.bytes();
             for (var mesh : meshes.values()) total += mesh.bytes();
             return total;
         }
@@ -283,6 +285,8 @@ public class PortalDistantTerrain implements AutoCloseable {
             meshes.values()
                 .forEach(PortalSectionMesh::close);
             meshes = Map.of();
+            if (surface != null) surface.close();
+            surface = null;
             occupied = null;
             previous = masked = null;
         }
@@ -293,13 +297,17 @@ public class PortalDistantTerrain implements AutoCloseable {
                 && Arrays.equals(tile.faces(), next.faces());
         }
 
-        private Coverage mask(Coverage view) {
-            if (occupied == null) return view;
+        private Coverage mask(Request request) {
+            var view = request.coverage();
+            if (request.section()
+                .level() != 2) return view;
             if (view.equals(previous)) return masked;
             previous = view;
             /*
-             * Level-two faces never span section boundaries. Empty cells cannot affect this tile's mesh.
+             * Level-two faces stay inside one section. Fully hidden tiles need neither a VBO nor a cache promotion.
              */
+            if (occupied == null) occupied = PortalLodGeometry.occupancy(tile);
+            if (!view.exposes(occupied)) return masked = null;
             masked = new Coverage(
                 view.a() & occupied[0],
                 view.b() & occupied[1],
@@ -312,36 +320,6 @@ public class PortalDistantTerrain implements AutoCloseable {
             return masked;
         }
 
-        private Coverage retained(Coverage view) {
-            if (occupied == null) return null;
-            Coverage best = null;
-            int hidden = Integer.MAX_VALUE;
-            for (var item : meshes.entrySet()) {
-                var mask = item.getKey();
-                /*
-                 * A stricter variant may omit distant cells. It must never cover newly drawn near terrain.
-                 */
-                if ((view.a() & ~mask.a() | view.b() & ~mask.b()
-                    | view.c() & ~mask.c()
-                    | view.d() & ~mask.d()
-                    | view.e() & ~mask.e()
-                    | view.f() & ~mask.f()
-                    | view.g() & ~mask.g()
-                    | view.h() & ~mask.h()) != 0) continue;
-                var mesh = item.getValue();
-                if (!mesh.hasContents() || !mesh.materialsCurrent()) continue;
-                /*
-                 * Prefer the compatible mesh with the fewest hidden cells, then the most recently used variant.
-                 */
-                int count = 0;
-                for (int level = 0; level < 8; level++) count += Long.bitCount(mask.layer(level));
-                if (count <= hidden) {
-                    hidden = count;
-                    best = mask;
-                }
-            }
-            return best;
-        }
     }
 
     public static int distanceChunks() {
@@ -507,9 +485,11 @@ public class PortalDistantTerrain implements AutoCloseable {
                 returnCursor = (returnCursor + 1) % requests.size();
                 var entry = cache.get(request.section());
                 if (entry == null || entry.remoteRevision != 0 || entry.tile == null || entry.pending) continue;
-                var mesh = entry.meshes.get(entry.mask(request.coverage()));
+                var mask = entry.mask(request);
+                if (mask == null) continue;
+                var mesh = entry.surface != null ? entry.surface : entry.meshes.get(mask);
                 if (mesh != null && mesh.materialsCurrent()) continue;
-                if (System.nanoTime() < deadline) upload(entry, request);
+                if (System.nanoTime() < deadline) upload(entry, request.section(), mask);
                 return;
             }
         } catch (RuntimeException | LinkageError failure) {
@@ -737,9 +717,13 @@ public class PortalDistantTerrain implements AutoCloseable {
                     entry = fallback(request, entry, revision);
                 }
                 if (entry == null || entry.tile == null || entry.tile.faces().length == 0) continue;
+                var mask = entry.mask(request);
+                if (mask == null) continue;
                 entry.use(frame, request.distance());
-                var mask = entry.mask(request.coverage());
                 var mesh = entry.meshes.get(mask);
+                if (mesh == null && entry.surface != null && entry.surface.materialsCurrent()) {
+                    mesh = variant(entry, mask);
+                }
                 if (mesh == null || !mesh.materialsCurrent()) {
                     boolean deferred = now < entry.uploadAfter && entry.distance >= entry.evictedDistance
                         && bytes > CACHE_BYTES * 3 / 4;
@@ -747,14 +731,9 @@ public class PortalDistantTerrain implements AutoCloseable {
                     if (cached || deferred
                         || uploads >= 2
                         || System.nanoTime() >= deadline && (uploads > 0 || (frame & 3) != 0)) {
-                        var compatible = entry.retained(mask);
-                        if (compatible == null) continue;
-                        mask = compatible;
-                        mesh = entry.meshes.get(mask);
-                    } else {
-                        mesh = upload(entry, request);
-                        mask = entry.mask(request.coverage());
+                        continue;
                     }
+                    mesh = upload(entry, request.section(), mask);
                 }
                 if (mesh.hasContents()) {
                     visible.add(mesh);
@@ -885,26 +864,39 @@ public class PortalDistantTerrain implements AutoCloseable {
                     return false;
                 bytes -= entry.size();
                 retired.addAll(entry.meshes.values());
+                if (entry.surface != null) retired.add(entry.surface);
                 entry.meshes = Map.of();
                 shared.remove(entry);
                 return true;
             });
     }
 
-    private PortalSectionMesh upload(Entry entry, Request request) {
-        var section = request.section();
+    private PortalSectionMesh upload(Entry entry, Section section, Coverage mask) {
         int size = section.size();
-        var occupied = section.level() == 2 && entry.occupied == null ? new long[8] : null;
-        var geometry = new PortalLodGeometry(entry.tile, 1 << section.level(), request.coverage(), occupied);
+        boolean dynamic = section.level() == 2;
+        var geometry = new PortalLodGeometry(entry.tile, 1 << section.level(), mask, dynamic);
         var mesh = new PortalSectionMesh(geometry, section.x() * size, section.y() * size, section.z() * size);
         uploads++;
-        if (occupied != null) entry.occupied = occupied;
-        if (entry.meshes.isEmpty()) entry.meshes = new LinkedHashMap<>(4, 0.75f, true);
-        retire(entry.meshes.put(entry.mask(request.coverage()), mesh));
-        // Keep the masks used in this frame plus the previous frame's sibling masks until all
-        // views have drawn. Shrinking on the first upload would evict a sibling before its turn.
-        if (entry.meshes.size() > 2) shared.add(entry);
         bytes += mesh.bytes();
+        if (dynamic) {
+            if (entry.surface != null) {
+                retire(entry.surface);
+                retired.addAll(entry.meshes.values());
+                entry.meshes.clear();
+            }
+            entry.surface = mesh;
+            return variant(entry, mask);
+        }
+        if (entry.meshes.isEmpty()) entry.meshes = new LinkedHashMap<>(4, 0.75f, true);
+        retire(entry.meshes.put(mask, mesh));
+        return mesh;
+    }
+
+    private PortalSectionMesh variant(Entry entry, Coverage mask) {
+        var mesh = new PortalSectionMesh(entry.surface, mask);
+        if (entry.meshes.isEmpty()) entry.meshes = new LinkedHashMap<>(4, 0.75f, true);
+        entry.meshes.put(mask, mesh);
+        if (entry.meshes.size() > 2) shared.add(entry);
         return mesh;
     }
 

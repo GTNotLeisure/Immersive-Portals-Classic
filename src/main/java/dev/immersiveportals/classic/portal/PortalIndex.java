@@ -17,6 +17,7 @@ import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.core.plan.LoadPlan;
 import dev.immersiveportals.classic.core.plan.PortalSource;
 import dev.immersiveportals.classic.core.portal.GroupRole;
+import dev.immersiveportals.classic.core.portal.PortalFlags;
 import dev.immersiveportals.classic.core.portal.PortalSnapshot;
 
 public class PortalIndex implements PortalSource {
@@ -27,6 +28,79 @@ public class PortalIndex implements PortalSource {
     private final Map<UUID, PortalFace> attached = new HashMap<>();
     private final Map<String, DimensionFaces> dimensions = new HashMap<>();
     private final Map<Integer, DimensionFaces> numbered = new HashMap<>();
+    private final Map<Integer, WeatherGrid> weather = new HashMap<>();
+
+    public record WeatherFace(PortalGroup group, PortalSnapshot surface, boolean outlet) {}
+
+    public List<WeatherFace> weather(int dimension) {
+        var grid = weather.get(dimension);
+        return grid == null ? List.of() : grid.view;
+    }
+
+    public List<WeatherFace> weather(int dimension, int x, int z) {
+        var grid = weather.get(dimension);
+        return grid == null ? List.of() : grid.buckets.getOrDefault(LoadPlan.key(x >> 6, z >> 6), List.of());
+    }
+
+    private static class WeatherGrid {
+
+        private final List<WeatherFace> entries = new ArrayList<>();
+        private final List<WeatherFace> view = Collections.unmodifiableList(entries);
+        private final Map<Long, List<WeatherFace>> buckets = new HashMap<>();
+
+        private void update(WeatherFace entry, boolean add) {
+            var box = entry.surface()
+                .bounds();
+            for (int x = region(box.minX()); x <= region(box.maxX()); x++) {
+                for (int z = region(box.minZ()); z <= region(box.maxZ()); z++) {
+                    long key = LoadPlan.key(x, z);
+                    var bucket = new ArrayList<>(buckets.getOrDefault(key, List.of()));
+                    if (add) bucket.add(entry);
+                    else bucket.remove(entry);
+                    if (bucket.isEmpty()) buckets.remove(key);
+                    else buckets.put(key, List.copyOf(bucket));
+                }
+            }
+        }
+    }
+
+    private void indexWeather(PortalFace face) {
+        var portal = face.portal();
+        if (!portal.hasFlag(PortalFlags.VISIBLE | PortalFlags.TELEPORTABLE | PortalFlags.INTERACTABLE)
+            || (portal.flags() & (PortalFlags.CLOSING | PortalFlags.MIRROR | PortalFlags.PLAYER_SPECIFIC)) != 0
+            || !portal.curved() && portal.frame()
+                .normal()
+                .y() <= 1e-8
+            || !portal.warp()
+                .applyDirection(Vec3D.UNIT_Y)
+                .approxEquals(Vec3D.UNIT_Y, 1e-7))
+            return;
+        /*
+         * Index the falling direction and its inverse separately so a one-way exit can receive precipitation.
+         */
+        addWeather(new WeatherFace(face.group(), portal, true));
+        addWeather(new WeatherFace(face.group(), portal.reverse(portal.id()), false));
+    }
+
+    private void addWeather(WeatherFace entry) {
+        int dimension = Integer.parseInt(
+            entry.surface()
+                .dimension());
+        var grid = weather.computeIfAbsent(dimension, ignored -> new WeatherGrid());
+        grid.entries.add(entry);
+        grid.update(entry, true);
+    }
+
+    private void removeWeather(int dimension, PortalGroup group) {
+        var grid = weather.get(dimension);
+        if (grid == null) return;
+        grid.entries.removeIf(entry -> {
+            if (entry.group() != group) return false;
+            grid.update(entry, false);
+            return true;
+        });
+        if (grid.entries.isEmpty()) weather.remove(dimension);
+    }
 
     private static class DimensionFaces {
 
@@ -64,6 +138,7 @@ public class PortalIndex implements PortalSource {
         groups.put(group.id(), group);
         members.put(group.id(), faces);
         for (var face : faces) {
+            indexWeather(face);
             if (group.attached()) attached.put(
                 face.portal()
                     .id(),
@@ -89,6 +164,12 @@ public class PortalIndex implements PortalSource {
     public PortalGroup remove(UUID id) {
         var faces = members.remove(id);
         if (faces == null) return null;
+        var group = groups.remove(id);
+        removeWeather(group.dimension(), group);
+        int target = Integer.parseInt(
+            group.primary()
+                .targetDimension());
+        if (target != group.dimension()) removeWeather(target, group);
         for (var face : faces) {
             if (face.group()
                 .attached())
@@ -110,7 +191,7 @@ public class PortalIndex implements PortalSource {
                 dimensions.remove(dimension);
             }
         }
-        return groups.remove(id);
+        return group;
     }
 
     public void clear() {
@@ -119,6 +200,7 @@ public class PortalIndex implements PortalSource {
         attached.clear();
         dimensions.clear();
         numbered.clear();
+        weather.clear();
     }
 
     public Collection<PortalGroup> groups() {

@@ -343,9 +343,10 @@ public class SceneActors {
             || !PortalHandoff.retainActor(actor.dimension(), actor.x(), actor.z())) return false;
         if (world.provider.dimensionId == actor.dimension() && nativePass(world)) {
             var live = registered(world, actor);
-            if (live != null && live.addedToChunk) {
+            if (live != null && live.addedToChunk && PortalActorSlice.renderable(live)) {
                 var proxy = entities.get(actor.id());
-                if (proxy != null && live.getDistanceSqToEntity(proxy) < NATIVE_DISTANCE_SQ) trackLanding(live);
+                if (proxy != null && live.getDistanceSqToEntity(proxy) < NATIVE_DISTANCE_SQ)
+                    PortalHandoff.trackActor(live);
                 ActorMotion.takeOver(proxy, live);
                 return false;
             }
@@ -690,35 +691,27 @@ public class SceneActors {
         var target = scene.targets.get(id);
         if (target == null || scene.entity(id) != proxy) return false;
         var live = registered(world, target);
-        if (live == null || !arrival && !live.addedToChunk || !(live.getDistanceSqToEntity(proxy) < NATIVE_DISTANCE_SQ))
-            return false;
-        if (arrival && live.addedToChunk) trackLanding(live);
+        if (live == null || !arrival && !live.addedToChunk
+            || !PortalActorSlice.renderable(live)
+            || !(live.getDistanceSqToEntity(proxy) < NATIVE_DISTANCE_SQ)) return false;
+        if (arrival) PortalHandoff.trackActor(live);
         return true;
     }
 
-    private static void trackLanding(Entity live) {
-        if (!(live instanceof EntityPlayer)) PortalHandoff.trackActor(live);
-    }
-
-    /**
-     * Let the dispatcher draw the tracked replacement until its section first becomes visible.
+    /*
+     * The native list can render an EmptyChunk spawn before the terrain visibility graph settles.
      */
     public static boolean landingVisible(boolean visible, Entity live) {
-        if (!PortalHandoff.trackingActor(live)) return visible;
+        if (visible || !PortalHandoff.trackingActor(live)) return visible;
         int pass = MinecraftForgeClient.getRenderPass();
         if (pass != 0 && pass != 1 || RenderViews.isRenderingPortalView() || PortalCompatibility.renderingShadows())
             return visible;
-        if (visible) {
-            PortalHandoff.actorVisible(live);
-            return true;
-        }
         var world = Minecraft.getMinecraft().theWorld;
         return world != null && live.worldObj == world
             && live.dimension == world.provider.dimensionId
             && PortalConfig.renderPortals
             && PortalConfig.renderEntities
             && PortalConfig.seamlessTravel
-            && live.addedToChunk
             && PortalActorSlice.renderable(live)
             && world.getEntityByID(live.getEntityId()) == live
             && !(world instanceof AccessorPortalEntityQueue queue && queue.ipclassic$pendingSpawns()

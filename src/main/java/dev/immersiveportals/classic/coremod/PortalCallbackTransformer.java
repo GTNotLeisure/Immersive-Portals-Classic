@@ -189,6 +189,7 @@ public class PortalCallbackTransformer implements IClassTransformer {
         descriptors.addAll(DELEGATES);
         PortalStructureTransformer.register(descriptors);
         PortalAreaTransformer.register(descriptors);
+        PortalWeatherTransformer.register(descriptors);
         descriptors.addAll(TRACES);
         FILTER = new ClassConstantPoolParser(descriptors.toArray(new String[0]));
     }
@@ -235,6 +236,7 @@ public class PortalCallbackTransformer implements IClassTransformer {
         for (var method : type.methods) {
             if ((method.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) continue;
             if (PortalStructureTransformer.apply(type, method)) modified = true;
+            if (PortalWeatherTransformer.apply(type, method)) modified = true;
             if (method.name.equals("retraceBlock")
                 && (method.desc.equals(RETRACE) || method.desc.equals(SERVER_RETRACE))) {
                 if (retrace(method)) modified = true;

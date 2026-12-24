@@ -33,6 +33,13 @@ public class PortalLodPlan {
             return (layer(y >> 2) & 1L << ((x >> 2) + (z >> 2) * 8)) != 0;
         }
 
+        protected boolean exposes(long[] occupied) {
+            for (int i = 0; i < occupied.length; i++) {
+                if ((occupied[i] & ~layer(i)) != 0) return true;
+            }
+            return false;
+        }
+
         protected long layer(int y) {
             return switch (y) {
                 case 0 -> a;

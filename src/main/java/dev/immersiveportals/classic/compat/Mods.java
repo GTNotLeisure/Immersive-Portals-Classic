@@ -24,6 +24,7 @@ public enum Mods implements IMod, ITargetMod {
     Voxy(Id.VOXY),
     JourneyMap(Id.JOURNEY_MAP),
     Waila(Id.WAILA),
+    WailaPlugins(Id.WAILA_PLUGINS),
     GuideNH(Id.GUIDE_NH),
     NotEnoughItems(Id.NEI),
     CodeChickenCore(Id.CODE_CHICKEN_CORE),
@@ -91,6 +92,7 @@ public enum Mods implements IMod, ITargetMod {
         public static final String VOXY = "voxy";
         public static final String JOURNEY_MAP = "journeymap";
         public static final String WAILA = "Waila";
+        public static final String WAILA_PLUGINS = "wailaplugins";
         public static final String GUIDE_NH = "guidenh";
         public static final String NEI = "NotEnoughItems";
         public static final String CODE_CHICKEN_CORE = "CodeChickenCore";

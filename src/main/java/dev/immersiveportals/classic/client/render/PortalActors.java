@@ -176,12 +176,10 @@ public class PortalActors {
                 collectTiles(mesh, liveWorld, remote, null, cone, nearby);
             }
         }
-        if (remote != null) {
-            for (Entity entity : terrain.entities(dimension)) {
-                if (PortalPlayerPass.replaces(viewer, entity)
-                    || local && SceneActors.nativeVisible(mc.theWorld, entity, arrival)) continue;
-                collectEntity(mc, entity, remote, area, camera, cone, nearby);
-            }
+        for (Entity entity : terrain.renderEntities(dimension)) {
+            if (PortalPlayerPass.replaces(viewer, entity)
+                || local && SceneActors.nativeVisible(mc.theWorld, entity, arrival)) continue;
+            collectEntity(mc, entity, entity.worldObj, area, camera, cone, nearby);
         }
     }
 
@@ -810,7 +808,7 @@ public class PortalActors {
             GL11.glPushClientAttrib(GL11.GL_CLIENT_VERTEX_ARRAY_BIT | GL11.GL_CLIENT_PIXEL_STORE_BIT);
             GL11.glMatrixMode(GL11.GL_MODELVIEW);
             GL11.glPushMatrix();
-            if (blocks instanceof World world && (localTile || world instanceof RemoteBlocks)) {
+            if (blocks instanceof World world && (localTile || actor != null || world instanceof RemoteBlocks)) {
                 /*
                  * The first terrain pass can precede the dispatcher's world update.
                  */
