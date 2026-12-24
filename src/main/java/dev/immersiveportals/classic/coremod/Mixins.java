@@ -228,6 +228,7 @@ public enum Mixins implements IMixins {
             "AccessorPortalLightmap",
             "MixinPortalLightmap",
             "AccessorPortalStars",
+            "MixinPortalSky",
             "AccessorPortalEffects",
             "AccessorPortalTessellator",
             "AccessorPortalSectionCount",
@@ -252,7 +253,6 @@ public enum Mixins implements IMixins {
             "MixinPortalShaderHandoff",
             "MixinPortalRendererReload",
             "MixinPortalShaderPack",
-            "MixinPortalSky",
             "MixinPortalWeatherColumns",
             "MixinPortalWorldInfo",
             "MixinPortalModelView",
@@ -498,6 +498,11 @@ public enum Mixins implements IMixins {
         .addRequiredMod(Mods.ModularUI2)
         .setApplyIf(Mods::legacyMachineMenus)
         .setPhase(Phase.LATE)),
+    WAYSTONES(new MixinBuilder().addCommonMixins("MixinPortalWaystoneWarp", "MixinPortalWaystoneBlock")
+        .addClientMixins("MixinPortalWaystoneSelection", "MixinPortalWaystoneName")
+        .addRequiredMod(Mods.Waystones)
+        .setApplyIf(Mods::waystones)
+        .setPhase(Phase.LATE)),
     SGCRAFT(new MixinBuilder().addCommonMixins("MixinPortalSGCraftGate")
         .addClientMixins("MixinPortalSGCraftRenderer")
         .addRequiredMod(Mods.SGCraft)
@@ -630,8 +635,17 @@ public enum Mixins implements IMixins {
         .setApplyIf(Mods::aeSupported)
         .setPhase(Phase.LATE)),
     ENDER_MENUS(new MixinBuilder()
-        .addCommonMixins("AccessorPortalGrindingBall", "MixinPortalEnderPackets", "MixinPortalEnderMenu")
-        .addClientMixins("MixinPortalEnderButtons", "MixinPortalEnderPreview")
+        .addCommonMixins(
+            "AccessorPortalGrindingBall",
+            "MixinPortalEnderPackets",
+            "MixinPortalEnderMenu",
+            "MixinPortalEnderConduit",
+            "MixinPortalConduitPackets")
+        .addClientMixins(
+            "MixinPortalEnderButtons",
+            "MixinPortalEnderPreview",
+            "MixinPortalConduitControls",
+            "MixinPortalConduitSelector")
         .addRequiredMod(Mods.EnderIO)
         .addRequiredMod(Mods.EnderCore)
         .setApplyIf(Mods::enderMenus)
@@ -640,6 +654,7 @@ public enum Mixins implements IMixins {
         .addCommonMixins(
             "MixinPortalContainerAccess",
             "AccessorPortalGuiHandlers",
+            "AccessorPortalMessageContext",
             "AccessorPortalCloseWindow",
             "MixinPortalInventory",
             "MixinPortalDistance",

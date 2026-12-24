@@ -432,6 +432,7 @@ public class PortalMining {
                 StorageInteractions.take(target, event, holding);
                 return;
             }
+            if (PortalInteraction.openToolMenu(target)) return;
             if (!creative && held != null && event.instantHarvest() != null) {
                 DELAY.put(player, tick + 5);
                 harvest(target, progress, event.instantHarvest());

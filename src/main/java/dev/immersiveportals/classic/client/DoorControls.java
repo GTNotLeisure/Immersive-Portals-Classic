@@ -300,6 +300,10 @@ public class DoorControls extends Gui {
             return;
         }
         if (event.dwheel == 0 || !EditorAccess.allowed()) return;
+        if (!Keyboard.isKeyDown(Keyboard.KEY_LMENU) && !Keyboard.isKeyDown(Keyboard.KEY_RMENU)) {
+            scroll.clear();
+            return;
+        }
         event.setCanceled(true);
         var stack = player.getHeldItem();
         boolean ctrl = Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL);
@@ -565,7 +569,7 @@ public class DoorControls extends Gui {
                 secondary = text("launcher.landing", site.dimension(), site.x(), site.y(), site.z());
             } else secondary = saved != null
                 ? text("shot.from", saved.dimension(), saved.x(), saved.y(), saved.z()) + "  ·  " + text("shot.exit")
-                : text("launcher.extra");
+                : text("launcher.hud");
         } else if (guide != null) {
             primary = text(
                 "projector.size",
@@ -579,7 +583,7 @@ public class DoorControls extends Gui {
         if (primary == null) return;
         var font = mc.fontRenderer;
         int cx = event.resolution.getScaledWidth() / 2;
-        int maxW = Math.min(280, event.resolution.getScaledWidth() - 24);
+        int maxW = Math.min(360, event.resolution.getScaledWidth() - 24);
         primary = EditorStyle.fit(font, primary, maxW - 16);
         if (secondary != null) secondary = EditorStyle.fit(font, secondary, maxW - 16);
         int textW = font.getStringWidth(primary);

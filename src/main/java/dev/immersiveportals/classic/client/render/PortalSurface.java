@@ -86,6 +86,8 @@ public class PortalSurface {
     private float bottom;
     private float top;
     private float nearDepth = -1;
+    private float wallDepth;
+    private float nearShift;
     private float minimumW;
     private float maximumW;
 
@@ -111,6 +113,7 @@ public class PortalSurface {
 
     protected void coverViewport() {
         version++;
+        wallDepth = 0;
         winding = size = 0;
         parentBoundary = null;
         nearDepth = left = bottom = -1;
@@ -273,6 +276,24 @@ public class PortalSurface {
         return top;
     }
 
+    /*
+     * Bound a candidate without advancing the animated surface or building its detailed mesh.
+     */
+    protected void projectBounds(PortalCamera camera, PortalSnapshot portal) {
+        size = 0;
+        wallDepth = nearShift = 0;
+        nearDepth = -1;
+        left = bottom = 1;
+        right = top = -1;
+        var r = portal.shape()
+            .bounds();
+        project(camera, portal.surfacePoint(r.minU(), r.minV()), false, 0);
+        project(camera, portal.surfacePoint(r.maxU(), r.minV()), false, 1);
+        project(camera, portal.surfacePoint(r.maxU(), r.maxV()), false, 2);
+        project(camera, portal.surfacePoint(r.minU(), r.maxV()), false, 3);
+        clipped(camera, 4, false, null);
+    }
+
     public boolean project(PortalCamera camera, PortalSnapshot portal) {
         return project(camera, portal, false);
     }
@@ -319,6 +340,11 @@ public class PortalSurface {
         version++;
         nearDepth = depth;
         Vector4f aperture = deferred ? camera.prepareTerrainProjection() : null;
+        wallDepth = reverse ? 0 : camera.wallDepth(portal, deferred);
+        /*
+         * Split at the biased depth for the eye, but keep the parent's physical exit cut in world space.
+         */
+        nearShift = deferred || !camera.hasExitPlane() ? wallDepth : 0;
         parentBoundary = camera.projectedBoundary(parentBoundary, deferred);
         size = 0;
         winding = 0;
@@ -489,8 +515,8 @@ public class PortalSurface {
             if (p.y < -p.w) mask |= 1 << 3;
             if (p.y > p.w) mask |= 1 << 4;
             if (p.z > p.w) mask |= 1 << FAR;
-            if (p.z < nearDepth * p.w) mask |= 1 << NEAR;
-            if (aperture != null && aperture.dot(p) < 0) mask |= EXIT_MASK;
+            if (p.z + (double) nearShift < (double) nearDepth * p.w) mask |= 1 << NEAR;
+            if (aperture != null && distance(p, EXIT, aperture) < 0) mask |= EXIT_MASK;
             any |= mask;
             all &= mask;
         }
@@ -530,13 +556,20 @@ public class PortalSurface {
     private int clip(Vector4f[] input, int count, Vector4f[] output, int plane, Vector4f aperture) {
         int written = 0;
         Vector4f a = input[count - 1];
-        float da = distance(a, plane, aperture);
+        double da = distance(a, plane, aperture);
         for (int i = 0; i < count; i++) {
             Vector4f b = input[i];
-            float db = distance(b, plane, aperture);
-            if ((da < 0) != (db < 0)) {
-                output[written++].set(a)
-                    .lerp(b, da / (da - db));
+            double db = distance(b, plane, aperture);
+            if (da * db < 0) {
+                /*
+                 * Adjacent triangles traverse their shared edge in opposite directions. Match before dividing by W.
+                 */
+                double inverse = 1 / (da - db);
+                output[written++].set(
+                    (float) ((b.x * da - a.x * db) * inverse),
+                    (float) ((b.y * da - a.y * db) * inverse),
+                    (float) ((b.z * da - a.z * db) * inverse),
+                    (float) ((b.w * da - a.w * db) * inverse));
             }
             if (db >= 0) {
                 output[written++].set(b);
@@ -547,17 +580,20 @@ public class PortalSurface {
         return written;
     }
 
-    private float distance(Vector4f vertex, int plane, Vector4f aperture) {
+    private double distance(Vector4f vertex, int plane, Vector4f aperture) {
+        double w = vertex.w;
         return switch (plane) {
-            case EXIT -> aperture.dot(vertex);
-            case EYE -> vertex.w - 0.00001f;
-            case 1 -> vertex.w + vertex.x;
-            case 2 -> vertex.w - vertex.x;
-            case 3 -> vertex.w + vertex.y;
-            case 4 -> vertex.w - vertex.y;
-            case FAR -> vertex.w - vertex.z;
-            case NEAR -> vertex.z - nearDepth * vertex.w;
-            case BEFORE_NEAR -> nearDepth * vertex.w - vertex.z;
+            case EXIT -> (double) aperture.x * vertex.x + (double) aperture.y * vertex.y
+                + (double) aperture.z * vertex.z
+                + aperture.w * w;
+            case EYE -> w - 0.00001f;
+            case 1 -> w + vertex.x;
+            case 2 -> w - vertex.x;
+            case 3 -> w + vertex.y;
+            case 4 -> w - vertex.y;
+            case FAR -> w - vertex.z;
+            case NEAR -> vertex.z + (double) nearShift - nearDepth * w;
+            case BEFORE_NEAR -> nearDepth * w - (vertex.z + (double) nearShift);
             default -> throw new IllegalArgumentException("Invalid clipping plane");
         };
     }
@@ -588,7 +624,7 @@ public class PortalSurface {
         top = Math.max(top, y);
         triangles[size++] = x;
         triangles[size++] = y;
-        triangles[size++] = Math.max(nearDepth, Math.min(1.0f, point.z / point.w));
+        triangles[size++] = Math.max(nearDepth, Math.min(1.0f, (point.z + wallDepth) / point.w));
     }
 
     /**
@@ -754,10 +790,11 @@ public class PortalSurface {
             if (far) {
                 GL11.glDisable(GL11.GL_POLYGON_OFFSET_FILL);
             } else {
-                // Terrain can jitter by a subpixel for TAA. Prefer the aperture over coplanar
-                // faces within one depth slope and two depth units, even for visibility queries.
+                /*
+                 * Limit slope compensation to a fraction of a pixel so a grazing wall still hides the opening.
+                 */
                 GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
-                GL11.glPolygonOffset(-1, -2);
+                GL11.glPolygonOffset(-1f / 64, -4);
             }
             // Only the real aperture has a geometric depth. Clearing its assigned stencil region uses synthetic far
             // depth.

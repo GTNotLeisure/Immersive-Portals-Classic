@@ -5,6 +5,7 @@ import static com.gtnewhorizon.gtnhlib.client.opengl.GLCaps.FBO;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,6 +20,7 @@ import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.AxisAlignedBB;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.client.MinecraftForgeClient;
+import net.minecraftforge.client.event.RenderBlockOverlayEvent;
 import net.minecraftforge.client.event.RenderWorldLastEvent;
 import net.minecraftforge.client.event.TextureStitchEvent;
 import net.minecraftforge.event.world.WorldEvent;
@@ -42,6 +44,7 @@ import dev.immersiveportals.classic.client.PortalTargeting;
 import dev.immersiveportals.classic.client.render.PortalMeshCache.SectionUpdate;
 import dev.immersiveportals.classic.compat.Mods;
 import dev.immersiveportals.classic.config.PortalConfig;
+import dev.immersiveportals.classic.core.geom.FramelessShape;
 import dev.immersiveportals.classic.core.math.Box3D;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.core.plan.LoadPlanner;
@@ -49,6 +52,7 @@ import dev.immersiveportals.classic.core.plan.PortalSource;
 import dev.immersiveportals.classic.core.plan.ViewPlanner;
 import dev.immersiveportals.classic.core.portal.PortalSnapshot;
 import dev.immersiveportals.classic.editor.EditorHud;
+import dev.immersiveportals.classic.travel.PortalCollision;
 
 public class PortalRenderer implements AutoCloseable {
 
@@ -62,6 +66,7 @@ public class PortalRenderer implements AutoCloseable {
     private boolean isolateLocal;
     private final PortalSource portals;
     private final PortalViewTransition transition = new PortalViewTransition();
+    private final PortalSurface bounds = new PortalSurface();
     private Frame frame;
     private ShadowActors shadowActors;
     private boolean terrainStageSeen;
@@ -282,6 +287,50 @@ public class PortalRenderer implements AutoCloseable {
         }
     }
 
+    private record Window(PortalCamera camera, float left, float bottom, float right, float top) {
+
+        private Window narrow(PortalSurface bounds, PortalSnapshot portal) {
+            if (portal.curved() || portal.shape() instanceof FramelessShape shape && !shape.mounted()) return this;
+            bounds.projectBounds(camera, portal);
+            return new Window(
+                camera,
+                Math.max(left, bounds.left()),
+                Math.max(bottom, bounds.bottom()),
+                Math.min(right, bounds.right()),
+                Math.min(top, bounds.top()));
+        }
+    }
+
+    private class Coverage {
+
+        private final Window screen;
+        private final boolean crossing;
+        private final IdentityHashMap<ViewPlanner.Node, Window> windows = new IdentityHashMap<>();
+
+        private Coverage(PortalCamera camera, boolean crossing) {
+            screen = new Window(camera, -1, -1, 1, 1);
+            this.crossing = crossing;
+        }
+
+        private Window through(ViewPlanner.Node node) {
+            var parent = node.parent() == null ? screen : windows.get(node.parent());
+            boolean transit = crossing && node.parent() == null;
+            var portal = node.portal();
+            var camera = parent.camera()
+                .through(portal, !transit);
+            var region = transit ? parent : parent.narrow(bounds, portal);
+            return new Window(camera, region.left(), region.bottom(), region.right(), region.top());
+        }
+
+        private double visible(ViewPlanner.Node parent, PortalSnapshot portal) {
+            var window = parent == null ? screen : windows.computeIfAbsent(parent, this::through);
+            if (window.camera() == null || parent != null && !window.camera()
+                .intersects(portal.bounds())) return 0;
+            var visible = window.narrow(bounds, portal);
+            return Math.max(0, visible.right() - visible.left()) * Math.max(0, visible.top() - visible.bottom());
+        }
+    }
+
     private Frame plan(Minecraft mc, float partialTicks) {
         currentPartialTicks = partialTicks;
         var viewer = mc.renderViewEntity;
@@ -310,9 +359,11 @@ public class PortalRenderer implements AutoCloseable {
             0.02,
             0.0002);
         if (crossing != null) camera = transition.destinationCamera(mc, camera, crossing);
+        var coverage = new Coverage(camera, crossing != null);
         var plan = crossing == null
-            ? ViewPlanner.plan(dimension, camera.eye(), camera::intersects, portals, settings, portal -> true)
-            : ViewPlanner.crossing(crossing, camera.eye(), portals, settings);
+            ? ViewPlanner
+                .plan(dimension, camera.eye(), camera::intersects, portals, settings, portal -> true, coverage::visible)
+            : ViewPlanner.crossing(crossing, camera.eye(), portals, settings, coverage::visible);
         SceneEffects.observe(plan);
         PortalSnapshot awaiting = null;
         List<PortalActorClip> cuts = List.of();
@@ -498,6 +549,17 @@ public class PortalRenderer implements AutoCloseable {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
+    public void overlay(RenderBlockOverlayEvent event) {
+        if (event.overlayType != RenderBlockOverlayEvent.OverlayType.BLOCK || !PortalConfig.seamlessTravel
+            || !PortalConfig.renderPortals) return;
+        var client = Minecraft.getMinecraft();
+        if (client.thePlayer == event.player && client.renderViewEntity == event.player
+            && client.gameSettings.thirdPersonView == 0
+            && (transition.insideBacking(client, event.renderPartialTicks) || PortalCollision.behindEyes(event.player)))
+            event.setCanceled(true);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGH)
     public void render(RenderWorldLastEvent event) {
         Minecraft mc = Minecraft.getMinecraft();
         EntityLivingBase viewer = mc.renderViewEntity;
@@ -623,9 +685,11 @@ public class PortalRenderer implements AutoCloseable {
             if (!layer.surface.projectComposite(mc, parent, portal, crossing)) return;
         } else {
             if (!layer.surface.project(parent, portal)) return;
-            // Skip sub-pixel nested portals that occupy less than ~4 screen pixels.
-            if ((layer.surface.right() - layer.surface.left()) * viewport.get(2) < 4
-                || (layer.surface.top() - layer.surface.bottom()) * viewport.get(3) < 4) return;
+            double pixels = (layer.surface.right() - layer.surface.left()) * viewport.get(2)
+                * (layer.surface.top() - layer.surface.bottom())
+                * viewport.get(3)
+                * .25;
+            if (pixels < 1) return;
         }
         if (!crossing && node.depth() == 1
             && PortalConfig.renderPortals

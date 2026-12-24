@@ -87,13 +87,26 @@ public class PortalLodGeometry {
 
     protected static long[] occupancy(Tile tile) {
         var occupied = new long[8];
-        for (long face : tile.faces()) {
-            int x = (int) (face >>> 2) & 7;
-            int z = (int) (face >>> 7) & 7;
-            int y = (int) (face >>> 12) & 7;
-            occupied[y] |= 1L << (x + z * 8);
+        var faces = tile.faces();
+        var regions = tile.regions();
+        for (int i = 0; i < faces.length; i++) {
+            long face = faces[i];
+            int region = regions == null ? 0 : regions[i];
+            int step = regions == null ? 4 : 1 << (region >> 6);
+            int x = coordinate(face, region, 0, step);
+            int z = coordinate(face, region, 1, step);
+            int y = coordinate(face, region, 2, step);
+            occupied[y >> 4] |= 1L << ((x >> 4) + (z >> 4) * 8);
         }
         return occupied;
+    }
+
+    /*
+     * Faces and region origins both pack their axes in X, Z, Y order.
+     */
+    private static int coordinate(long face, int region, int axis, int step) {
+        int origin = (region >> (axis * 2) & 3) << 5;
+        return origin + ((int) (face >>> (axis * 5)) & 31) * step;
     }
 
     public int scale() {
@@ -111,11 +124,17 @@ public class PortalLodGeometry {
         var biomes = palette.biomes();
         boolean diffuse = materials == null || !Mods.angelicaRenderer() || PortalCompatibility.directionalShading();
         int detail = scale == 4 && pass == 0 ? MAX_DETAIL_QUADS : 0;
-        for (long face : tile.faces()) {
-            int x = (int) face & 31;
-            int z = (int) (face >>> 5) & 31;
-            int y = (int) (face >>> 10) & 31;
-            if (cells == null && coverage.covered(x, y, z)) continue;
+        int coverageShift = Math.max(2, Integer.numberOfTrailingZeros(scale));
+        var faces = tile.faces();
+        var regions = tile.regions();
+        for (int i = 0; i < faces.length; i++) {
+            long face = faces[i];
+            int region = regions == null ? 0 : regions[i];
+            int step = regions == null ? scale : 1 << (region >> 6);
+            int x = coordinate(face, region, 0, step);
+            int z = coordinate(face, region, 1, step);
+            int y = coordinate(face, region, 2, step);
+            if (cells == null && coverage.covered(x >> coverageShift, y >> coverageShift, z >> coverageShift)) continue;
             int id = RoxyLodFaces.block(face);
             var style = (Style) styles.lookup(id);
             if (style == null) {
@@ -147,28 +166,30 @@ public class PortalLodGeometry {
                             tess,
                             icon,
                             side,
-                            (x + (side < 4 ? u : 0)) * scale,
-                            (y + (side >= 2 ? v : 0)) * scale,
-                            (z + (side < 2 ? v : side >= 4 ? u : 0)) * scale,
-                            scale,
-                            scale);
+                            x + (side < 4 ? u : 0) * step,
+                            y + (side >= 2 ? v : 0) * step,
+                            z + (side < 2 ? v : side >= 4 ? u : 0) * step,
+                            step,
+                            step,
+                            step);
                     }
                 }
             } else {
-                quad(tess, icon, side, x * scale, y * scale, z * scale, columns * scale, rows * scale);
+                quad(tess, icon, side, x, y, z, columns * step, rows * step, step);
             }
             if (materials != null) materials.writeDistant(tess, first, style.block(), style.meta());
             if (cells != null) {
-                short cell = (short) ((y >> 2) << 6 | (z >> 2) << 3 | (x >> 2));
+                short cell = (short) ((y >> 4) << 6 | (z >> 4) << 3 | (x >> 4));
                 Arrays.fill(cells, first >> 2, tess.getVertexCount() >> 2, cell);
             }
         }
     }
 
-    private void quad(DirectTessellator tess, IIcon icon, int side, int x, int y, int z, int width, int height) {
-        if (side == 1) y += scale;
-        if (side == 3) z += scale;
-        if (side == 5) x += scale;
+    private static void quad(DirectTessellator tess, IIcon icon, int side, int x, int y, int z, int width, int height,
+        int step) {
+        if (side == 1) y += step;
+        if (side == 3) z += step;
+        if (side == 5) x += step;
         boolean reverse = side == 1 || side == 2 || side == 5;
         boolean flipU = side == 2 || side == 5;
         float u0 = flipU ? icon.getMaxU() : icon.getMinU();

@@ -56,8 +56,9 @@ public class FmlMenu implements TileMenuAdapter {
         var id = GameRegistry.findUniqueIdentifierFor(block);
         if (id == null || id.modId.equals("minecraft")
             || id.modId.equals(Mods.Id.GREG_TECH)
-            || id.modId.equals(Mods.Id.AE2)
-            || id.modId.equals(Mods.Id.ENDER_IO)) return null;
+            || id.modId.equals(Mods.Id.AE2)) return null;
+        if (id.modId.equals(Mods.Id.ENDER_IO))
+            return Mods.enderMenus() && ConduitMenu.bundle(block) ? Mods.EnderIO.container() : null;
         return Loader.instance()
             .getIndexedModList()
             .get(id.modId);
@@ -82,6 +83,10 @@ public class FmlMenu implements TileMenuAdapter {
     }
 
     public static boolean needsLayout(Object mod, int gui, TileEntity tile) {
+        if (Mods.enderMenus() && tile != null
+            && mod == Mods.EnderIO.container()
+                .getMod()
+            && ConduitMenu.bundle(tile.getBlockType())) return true;
         if (ControllerMenus.find(mod, tile) != null) return true;
         var galacticraft = Mods.Galacticraft.container();
         if (galacticraft != null && galacticraft.getMod() == mod
@@ -155,6 +160,7 @@ public class FmlMenu implements TileMenuAdapter {
         }
         var factory = ControllerMenus.find(mod.getMod(), tile);
         if (factory != null) return factory.create(mod, gui, tile, tile);
+        if (mod == Mods.EnderIO.container()) return Mods.enderMenus() ? conduit(mod, gui, tile) : null;
         if (mod == Mods.OpenComputers.container()) return computer(mod, gui, tile, y, state);
         if (mod == Mods.TinkersConstruct.container() && Mods.craftingStationMenus()) return station(mod, gui, tile);
         if (mod == Mods.GTPlusPlus.container() && Mods.flaskMenus()) return flask(mod, gui, tile);
@@ -223,6 +229,11 @@ public class FmlMenu implements TileMenuAdapter {
     @Optional.Method(modid = Mods.Id.BUILD_CRAFT_TRANSPORT)
     private static FmlMenu pipeMenu(ModContainer mod, int gui, TileEntity tile, byte[] state) {
         return BuildCraftPipeMenu.createMenu(mod, gui, tile, state);
+    }
+
+    @Optional.Method(modid = Mods.Id.ENDER_IO)
+    private static FmlMenu conduit(ModContainer mod, int gui, TileEntity tile) {
+        return ConduitMenu.createMenu(mod, gui, tile);
     }
 
     public static Packet description(TileEntity tile) {

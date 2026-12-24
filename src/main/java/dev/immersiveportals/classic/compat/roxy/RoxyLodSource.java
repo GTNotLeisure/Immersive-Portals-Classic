@@ -134,9 +134,13 @@ public class RoxyLodSource {
         }
     }
 
-    public record Tile(long[] faces, Palette palette) {
+    public record Tile(long[] faces, Palette palette, short[] regions) {
 
         private static final Tile MISSING = new Tile(new long[0], new Palette());
+
+        public Tile(long[] faces, Palette palette) {
+            this(faces, palette, null);
+        }
 
         public boolean missing() {
             return this == MISSING;
@@ -302,6 +306,125 @@ public class RoxyLodSource {
             current = palette;
         }
         return new Tile(RoxyLodFaces.build(voxels, level, sky, current.blocks()), current);
+    }
+
+    /*
+     * A 128-block tile keeps one draw and one coverage mask. Each 32-block region has exactly one owner.
+     */
+    public Tile readDetailed(int x, int y, int z, boolean sky, long close, Tile previous) {
+        var root = read(2, x, y, z, sky);
+        if (root == null || root.faces.length == 0) return root;
+        var detail = new Detail(root, close);
+        long missingFine = 0;
+        long missingClose = 0;
+        for (int i = 0; i < 8; i++) {
+            int dx = i & 1, dz = i >> 1 & 1, dy = i >> 2;
+            int origin = dx * 2 | dz * 8 | dy * 32;
+            var part = read(1, x * 2 + dx, y * 2 + dy, z * 2 + dz, sky);
+            if (!available()) return null;
+            if (part == null || part.missing()) missingFine |= 0x00330033L << origin;
+            if (part == null || part.faces.length == 0) continue;
+            detail.add(part, (short) (64 | origin));
+        }
+        for (long bits = close; bits != 0; bits &= bits - 1) {
+            int origin = Long.numberOfTrailingZeros(bits);
+            var part = read(0, x * 4 + (origin & 3), y * 4 + (origin >> 4), z * 4 + (origin >> 2 & 3), sky);
+            if (!available()) return null;
+            if (part == null || part.missing()) missingClose |= 1L << origin;
+            if (part == null || part.faces.length == 0) continue;
+            detail.add(part, (short) origin);
+        }
+        return detail.compose(previous, missingFine, missingClose);
+    }
+
+    private static class Detail {
+
+        private final Tile[] parts;
+        private final short[] origins;
+        private int count = 1;
+        private long finer;
+        private long finest;
+
+        private Detail(Tile root, long close) {
+            parts = new Tile[9 + Long.bitCount(close)];
+            origins = new short[parts.length];
+            parts[0] = root;
+            origins[0] = 2 << 6;
+        }
+
+        private void add(Tile part, short origin) {
+            origins[count] = origin;
+            parts[count++] = part;
+            if (origin < 64) finest |= 1L << origin;
+            else for (long face : part.faces) finer |= 1L << region(face, origin);
+        }
+
+        /*
+         * During handoff a child can lag behind its parent. Retain it only where the new parent still has terrain.
+         */
+        private long retain(Tile previous, long missingFine, long missingClose) {
+            var root = parts[0];
+            if (previous == null || previous.palette != root.palette
+                || previous.regions == null
+                || (missingFine | missingClose) == 0) return 0;
+            long retained = 0;
+            long coarse = 0;
+            for (long face : root.faces) coarse |= 1L << region(face, origins[0]);
+            long keepFine = missingFine & coarse & ~finest;
+            long keepClose = missingClose & (finer | (missingFine & coarse));
+            for (int i = 0; i < previous.faces.length; i++) {
+                short origin = previous.regions[i];
+                long bit = 1L << region(previous.faces[i], origin);
+                if (origin < 64) retained |= bit & keepClose;
+                else if (origin < 128) retained |= bit & keepFine;
+            }
+            return retained;
+        }
+
+        private Tile compose(Tile previous, long missingFine, long missingClose) {
+            var root = parts[0];
+            long retained = retain(previous, missingFine, missingClose);
+            if (count == 1 && retained == 0) return root;
+            int size = 0;
+            for (int i = 0; i < count; i++) size += parts[i].faces.length;
+            if (retained != 0) size += previous.faces.length;
+            var faces = new long[size];
+            var regions = new short[size];
+            int written = 0;
+            for (int i = 0; i < count; i++) {
+                short origin = origins[i];
+                int level = origin >> 6;
+                long replaced = switch (level) {
+                    case 2 -> finer | finest | retained;
+                    case 1 -> finest | retained;
+                    default -> 0;
+                };
+                for (long face : parts[i].faces) {
+                    if (replaced != 0 && (replaced & 1L << region(face, origin)) != 0) continue;
+                    regions[written] = origin;
+                    faces[written++] = face;
+                }
+            }
+            if (retained != 0) {
+                for (int i = 0; i < previous.faces.length; i++) {
+                    long face = previous.faces[i];
+                    short origin = previous.regions[i];
+                    if ((retained & 1L << region(face, origin)) == 0) continue;
+                    regions[written] = origin;
+                    faces[written++] = face;
+                }
+            }
+            if (size == written) return new Tile(faces, root.palette, regions);
+            return new Tile(Arrays.copyOf(faces, written), root.palette, Arrays.copyOf(regions, written));
+        }
+    }
+
+    private static int region(long face, short origin) {
+        int scale = origin >> 6;
+        int x = (int) face & 31;
+        int z = (int) (face >> 5) & 31;
+        int y = (int) (face >> 10) & 31;
+        return (origin & 63) | (x << scale >> 5) | (z << scale >> 5) << 2 | (y << scale >> 5) << 4;
     }
 
     private void refreshBlocks(int size) {

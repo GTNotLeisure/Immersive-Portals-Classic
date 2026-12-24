@@ -48,8 +48,10 @@ dependencies {
     compileOnly("com.github.GTNewHorizons:ModularUI:1.3.4:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:EnderCore:0.5.15:dev") { transitive = false }
     compileOnly("com.github.GTNewHorizons:EnderIO:2.10.55:dev") { transitive = false }
+    compileOnly("maven.modrinth:immibis-microblocks:59.1.2") { transitive = false }
     compileOnly("com.github.GTNewHorizons:SGCraft:1.4.15-GTNH:dev") { transitive = false }
     compileOnly("com.github.GTNotLeisure:GT-Not-Leisure:0.2.8:dev") { transitive = false }
+    compileOnly("net.blay09.mods.waystones:WaystonesFork:1.0.18:dev") { transitive = false }
     compileOnly("curse.maven:cofh-lib-220333:2388748") { transitive = false }
     compileOnly("curse.maven:cofh-core-69162:2388751") { transitive = false }
     compileOnly("curse.maven:journeymap-32274:8879293") { transitive = false }

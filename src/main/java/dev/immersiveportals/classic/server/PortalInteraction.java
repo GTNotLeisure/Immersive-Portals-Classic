@@ -51,6 +51,7 @@ import dev.immersiveportals.classic.api.PortalItemUse.Mode;
 import dev.immersiveportals.classic.api.PortalRegistry;
 import dev.immersiveportals.classic.api.PortalStructure.Cell;
 import dev.immersiveportals.classic.api.PortalUseEvent;
+import dev.immersiveportals.classic.compat.ConduitMenu;
 import dev.immersiveportals.classic.compat.FmlMenu;
 import dev.immersiveportals.classic.compat.GregTechTools;
 import dev.immersiveportals.classic.compat.MachineMenus;
@@ -59,6 +60,7 @@ import dev.immersiveportals.classic.compat.Mods;
 import dev.immersiveportals.classic.compat.MultipartHits;
 import dev.immersiveportals.classic.compat.Protection;
 import dev.immersiveportals.classic.compat.StorageInteractions;
+import dev.immersiveportals.classic.compat.WaystoneMenu;
 import dev.immersiveportals.classic.config.PortalConfig;
 import dev.immersiveportals.classic.core.math.LookAngles;
 import dev.immersiveportals.classic.core.math.Vec3D;
@@ -289,7 +291,7 @@ public class PortalInteraction {
             var destination = DimensionManager.getWorld(leg.dimension());
             if (destination == null || leg == ray && destination != world || !loaded(destination, leg)) return false;
             if (!trace) return true;
-            var obstacle = leg.traceBlocks(destination, liquids);
+            var obstacle = leg.traceBlocks(destination, liquids, player);
             if (leg != ray && obstacle != null) return false;
             if (leg == ray && !sameHit(obstacle)) return false;
             var candidates = leg.entities() <= 0 ? List.of()
@@ -529,9 +531,27 @@ public class PortalInteraction {
 
     public static boolean menuInput(EntityPlayerMP player) {
         var hand = USING.get();
-        return hand != null && (!hand.sneaking() || hand.stack() == null)
+        return hand != null && (!hand.sneaking() || hand.stack() == null || conduitTool(player))
             && player.inventory.getItemStack() == null
             && hand.current(player);
+    }
+
+    private static boolean conduitTool(EntityPlayerMP player) {
+        var target = CURRENT.get();
+        return target != null && target.player() == player
+            && Mods.enderMenus()
+            && ConduitMenu.tool(player, target.block());
+    }
+
+    protected static boolean openToolMenu(Target target) {
+        var player = target.player();
+        if (!player.isSneaking() || !conduitTool(player)) return false;
+        var hit = target.hit();
+        return use(target, new Hand(player, player.getHeldItem(), Mode.DEFAULT, 0), () -> {
+            target.block()
+                .onBlockClicked(target.world(), hit.blockX, hit.blockY, hit.blockZ, player);
+            return true;
+        });
     }
 
     protected static int entityMenuRequest(Target target) {
@@ -730,7 +750,7 @@ public class PortalInteraction {
             var next = ray.continuation(player, registry.nearby(dimension, ray.start(), ray.reach()));
             if (next != null) ray = next.parent();
             if (!loaded(world, ray)) return null;
-            var block = ray.traceBlocks(world, liquids);
+            var block = ray.traceBlocks(world, liquids, player);
             var candidates = ray.entities() <= 0 ? List.of()
                 : PortalRay.candidates(world, player, ray.start(), ray.end());
             var hit = ray.pick(player, candidates, block);
@@ -754,7 +774,9 @@ public class PortalInteraction {
                 return null;
             if (!view.current(player) || DimensionManager.getWorld(dimension) != world) return null;
             var target = new Target(player, world, ray, hit, view);
-            if (target.block != null && target.block.hasTileEntity(target.metadata) && target.tile == null) return null;
+            if (target.block != null && target.block.hasTileEntity(target.metadata)
+                && target.tile == null
+                && !(Mods.waystones() && WaystoneMenu.upper(target))) return null;
             return target.hasSelection() ? target : null;
         }
         return null;
@@ -982,6 +1004,10 @@ public class PortalInteraction {
                 () -> hand.item()
                     .doesSneakBypassUse(world, x, y, z, player));
             if ((checkTool || checkSneak) && !canContinue(target, hand)) return null;
+            if (activate && Mods.waystones() && WaystoneMenu.handles(block)) {
+                if (!canEdit || player.inventory.getItemStack() != null) return null;
+                return use(target, hand, () -> WaystoneMenu.activate(target, dx, dy, dz)) ? Effect.SWING : null;
+            }
             boolean menu = noClientTile && (!hand.sneaking() || stack == null)
                 && player.inventory.getItemStack() == null
                 && !compatible

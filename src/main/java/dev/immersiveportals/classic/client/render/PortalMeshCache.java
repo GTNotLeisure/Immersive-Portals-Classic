@@ -353,6 +353,7 @@ public class PortalMeshCache implements AutoCloseable {
         private final boolean thirdPerson;
         private final List<Section> sections;
         private final List<Section> incoming;
+        private final Set<Section> departed = new HashSet<>();
         private Vec3D targetEye;
         private Vec3D landingPoint;
         private boolean atDoorway;
@@ -378,9 +379,50 @@ public class PortalMeshCache implements AutoCloseable {
             boolean primary = entrance.role() == GroupRole.PRIMARY || entrance.role() == GroupRole.BACKFACE;
             reverse = member(entrance, primary ? GroupRole.REVERSE : GroupRole.PRIMARY);
             back = member(entrance, primary ? GroupRole.REVERSE_BACKFACE : GroupRole.BACKFACE);
-            sections = reverse != null || back != null
-                || thirdPerson && !entrance.group()
-                    .twoWay() ? center.neighbors(entry, radius()) : List.of();
+            boolean oneWay = !entrance.group()
+                .twoWay();
+            if (reverse == null && back == null && !(thirdPerson && oneWay)) {
+                sections = List.of();
+            } else if (wideReturn()) {
+                int reach = Math.max(radius(), Math.min(4, PortalConfig.remoteRadius));
+                sections = center.neighbors(entry, reach);
+                sections.removeIf(key -> !nearSourceColumn(key) && !onSourceSide(key));
+            } else sections = center.neighbors(entry, radius());
+        }
+
+        private boolean wideReturn() {
+            return thirdPerson && !local()
+                && reverse != null
+                && !entrance.portal()
+                    .curved();
+        }
+
+        private boolean nearSourceColumn(Section key) {
+            return Math.abs(key.x() - center.x()) <= radius() && Math.abs(key.z() - center.z()) <= radius();
+        }
+
+        private boolean onSourceSide(Section key) {
+            var plane = entrance.portal()
+                .plane();
+            var normal = plane.normal();
+            double extent = 8 * (Math.abs(normal.x()) + Math.abs(normal.y()) + Math.abs(normal.z()));
+            return plane.signedDistance(new Vec3D((key.x() << 4) + 8, (key.y() << 4) + 8, (key.z() << 4) + 8))
+                >= -extent;
+        }
+
+        private boolean reusable(Section key, Entry entry) {
+            int reach = Math.min(PortalConfig.remoteRadius, 6);
+            return wideReturn() && key.dimension() == center.dimension()
+                && Math.abs(key.x() - center.x()) <= reach
+                && Math.abs(key.z() - center.z()) <= reach
+                && Math.abs(key.y() - center.y()) <= 2
+                && !entry.dirty
+                && !entry.relight
+                && !entry.mesh.tileDependent()
+                && !entry.mesh.hasTiles()
+                && entry.mesh.hasContents()
+                && entry.mesh.materialsCurrent()
+                && onSourceSide(key);
         }
 
         private int radius() {
@@ -930,6 +972,9 @@ public class PortalMeshCache implements AutoCloseable {
 
     private void prepareDeparture(ReturnView view) {
         view.preferDeparture = false;
+        boolean prioritizeDistance = view.thirdPerson && (frame & 3) == 0 && view.warmDistance();
+        if (prioritizeDistance
+            && distant.prepareReturn(view.center.x(), view.center.y(), view.center.z(), view.radius())) return;
         var source = view.local() ? null : terrain.blocks(view.center.dimension());
         int checks = view.thirdPerson && view.nearSource ? 12 : 4;
         for (int i = 0; i < checks && view.remaining > 0; i++) {
@@ -945,7 +990,10 @@ public class PortalMeshCache implements AutoCloseable {
              */
             boolean retained = cached != null && !cached.local && horizon.containsKey(key);
             if (retained && (PortalHandoff.pending() || cached.lastFrame >= frame - 1)) continue;
-            if (!retained && source instanceof RemoteBlocks blocks
+            int id = System.identityHashCode(chunk);
+            boolean ready = readyLocal(cached, id);
+            if (!retained && !ready
+                && source instanceof RemoteBlocks blocks
                 && (cached == null || cached.lastFrame < frame - 1)) {
                 long version = blocks.revision(key.x(), key.y(), key.z());
                 if (version != 0) {
@@ -957,9 +1005,8 @@ public class PortalMeshCache implements AutoCloseable {
                     return;
                 }
             }
-            int id = System.identityHashCode(chunk);
             var candidate = new Candidate(key, world, id, key.distance(view.origin));
-            if (!readyLocal(cached, id)) {
+            if (!ready) {
                 var prepared = resolve(candidate, Request.PREPARE);
                 if (prepared == null) return;
                 if (retained) retain(key, prepared);
@@ -973,7 +1020,7 @@ public class PortalMeshCache implements AutoCloseable {
             view.remaining++;
             return;
         }
-        if (view.warmDistance() && System.nanoTime() + PREPARATION_RESERVE < deadline)
+        if (!prioritizeDistance && view.warmDistance() && System.nanoTime() + PREPARATION_RESERVE < deadline)
             distant.prepareReturn(view.center.x(), view.center.y(), view.center.z(), view.radius());
     }
 
@@ -1089,9 +1136,14 @@ public class PortalMeshCache implements AutoCloseable {
     private void appendReturn(ReturnView view, PortalCamera camera, ViewCone cone, List<PortalSectionMesh> visible,
         CutView cut, SectionReadiness readiness, PortalLodPlan lod) {
         var remote = terrain.blocks(view.center.dimension());
-        for (var key : view.sections) {
+        var retained = view.departed.iterator();
+        while (retained.hasNext()) {
+            var key = retained.next();
             var entry = cache.get(key);
-            if (entry == null || !entry.departed || !entry.mesh.materialsCurrent()) continue;
+            if (entry == null || !entry.departed) {
+                retained.remove();
+                continue;
+            }
             int x = key.x(), y = key.y(), z = key.z();
             /*
              * Keep solid geometry until its replacement is ready. Air and withdrawal retire it immediately.
@@ -1111,9 +1163,11 @@ public class PortalMeshCache implements AutoCloseable {
                 if (entry.lastFrame != frame) {
                     cache.remove(key);
                     release(entry);
+                    retained.remove();
                 }
                 continue;
             }
+            if (!entry.mesh.materialsCurrent()) continue;
             int bx = x << 4, by = y << 4, bz = z << 4;
             if (!camera.intersects(bx, by, bz, bx + 16, by + 16, bz + 16)
                 || !cone.mayContain(bx, by, bz, bx + 16, by + 16, bz + 16)) continue;
@@ -1126,7 +1180,7 @@ public class PortalMeshCache implements AutoCloseable {
     }
 
     private void retireReturn(ReturnView view) {
-        for (var key : view.sections) {
+        for (var key : view.departed) {
             var entry = cache.get(key);
             if (entry == null || !entry.departed) continue;
             cache.remove(key);
@@ -2558,6 +2612,7 @@ public class PortalMeshCache implements AutoCloseable {
                     entry.mesh.detachTiles(chunk);
                     if (entry.mesh.hasContents() || entry.cuts != null) {
                         entry.departed = true;
+                        view.departed.add(key);
                         returning = view;
                     }
                 }
@@ -2567,10 +2622,20 @@ public class PortalMeshCache implements AutoCloseable {
             cache.entrySet()
                 .removeIf(item -> {
                     var entry = item.getValue();
-                    if (!entry.local
-                        || entry.departed && (returning != null && returning.sections.contains(item.getKey())
-                            || revisiting != null && revisiting.sections.contains(item.getKey())))
-                        return false;
+                    if (!entry.local) return false;
+                    var key = item.getKey();
+                    if (entry.departed) {
+                        if (returning != null && returning.departed.contains(key)
+                            || revisiting != null && revisiting.departed.contains(key)) return false;
+                    } else if (returning != null && returning.reusable(key, entry)
+                        && currentChunk(entry, key.x(), key.z())) {
+                            /*
+                             * Reuse baked terrain without keeping the old world alive.
+                             */
+                            entry.departed = true;
+                            returning.departed.add(key);
+                            return false;
+                        }
                     release(entry);
                     return true;
                 });

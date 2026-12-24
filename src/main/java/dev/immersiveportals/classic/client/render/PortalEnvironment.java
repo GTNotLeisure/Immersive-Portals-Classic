@@ -12,6 +12,7 @@ import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldProviderSurface;
 import net.minecraft.world.biome.BiomeGenBase;
+import net.minecraftforge.client.IRenderHandler;
 
 import org.lwjgl.opengl.GL11;
 
@@ -40,6 +41,9 @@ public class PortalEnvironment {
     private final int eyeFluid;
     private final boolean sky;
     private final boolean endSky;
+    private final PortalSky skySource;
+    private final IRenderHandler skyRenderer;
+    private final float partialTicks;
     private final float ambient;
     private final long time;
     private final long ticks;
@@ -73,7 +77,8 @@ public class PortalEnvironment {
         var remote = local ? null : terrain.atmosphere(dimension);
         snapshot = local || remote != null ? remote : PortalCameraExit.sky(portal);
         sky = local ? !current.provider.hasNoSky : snapshot == null ? terrain.hasSky(dimension) : snapshot.sky();
-        endSky = dimension == 1 && !sky && (!local || current.provider.getSkyRenderer() == null);
+        this.partialTicks = partialTicks;
+        endSky = dimension == 1 && !sky;
         ambient = local ? current.provider.lightBrightnessTable[0] : brightness(dimension, 0);
         time = local ? current.getWorldTime() : snapshot == null ? terrain.worldTime(dimension) : snapshot.time();
         ticks = local ? current.getTotalWorldTime() : snapshot == null ? time : snapshot.ticks();
@@ -88,22 +93,6 @@ public class PortalEnvironment {
         weather = PortalWeather.create(terrain, dimension, eye, exit, rain);
         thunder = !sky ? 0 : local ? thunder(current) : snapshot == null ? 0 : snapshot.thunder();
         float storm = rain * thunder;
-        float flash = !sky ? 0 : local ? clamp(current.lastLightningBolt - partialTicks) : lightning() == null ? 0 : 1;
-        float elevation = (float) Math.cos(angle * Math.PI * 2);
-        float darkness = clamp(0.75f - 2 * elevation);
-        starlight = !sky ? 0
-            : (1 - rain) * (local ? current.getStarBrightness(partialTicks) : darkness * darkness * 0.5f);
-        float sunlight = clamp(elevation * 2 + 0.2f) * (1 - 0.3125f * rain) * (1 - 0.3125f * storm);
-        /*
-         * Lightning overrides sky intensity in the lightmap, not the daylight used for its warm tint.
-         */
-        daylight = local ? current.getSunBrightness(partialTicks)
-            : !sky && snapshot == null ? 0.2f : 0.2f + 0.8f * sunlight;
-        Vec3 fog = local ? current.getFogColor(partialTicks) : remoteFog(dimension, sky, elevation);
-        float dim = 1 - 0.5f * storm;
-        red = (float) fog.xCoord * (1 - 0.5f * rain) * dim;
-        green = (float) fog.yCoord * (1 - 0.5f * rain) * dim;
-        blue = (float) fog.zCoord * (1 - 0.4f * rain) * dim;
         var sample = sample(exit, portal);
         int x = (int) Math.floor(sample.x()), y = (int) Math.floor(sample.y()), z = (int) Math.floor(sample.z());
         boolean live = local && !current.getChunkFromChunkCoords(x >> 4, z >> 4)
@@ -111,8 +100,47 @@ public class PortalEnvironment {
         var blocks = live ? current : terrain.blocks(dimension);
         lightmapWorld = snapshot != null && blocks instanceof SnapshotWorld world
             && world.provider.dimensionId == dimension ? world : null;
+        var source = local ? current : lightmapWorld;
+        skySource = source instanceof PortalSky.Source access ? access.ipclassic$skySource() : null;
+        skyRenderer = skySource == null ? null : skySource.renderer();
+        float flash = !sky ? 0 : local ? clamp(current.lastLightningBolt - partialTicks) : lightning() == null ? 0 : 1;
+        float elevation = (float) Math.cos(angle * Math.PI * 2);
         biome = blocks == null ? null : blocks.getBiomeGenForCoords(x, z);
         temperature = biome == null ? 0 : biome.getFloatTemperature(x, y, z);
+        var fallback = biomeSky(elevation, storm, flash);
+        var custom = sky && skySource != null ? skySource.sample(sample, angle, partialTicks, fallback) : null;
+        float darkness = clamp(0.75f - 2 * elevation);
+        starlight = !sky ? 0
+            : (1 - rain) * (custom != null ? custom.stars()
+                : local ? current.getStarBrightness(partialTicks) : darkness * darkness * 0.5f);
+        float sunlight = clamp(elevation * 2 + 0.2f) * (1 - 0.3125f * rain) * (1 - 0.3125f * storm);
+        /*
+         * Lightning overrides sky intensity in the lightmap, not the daylight used for its warm tint.
+         */
+        daylight = custom != null ? custom.sun()
+            : local ? current.getSunBrightness(partialTicks) : !sky && snapshot == null ? 0.2f : 0.2f + 0.8f * sunlight;
+        Vec3 fog = custom != null ? custom.fog()
+            : local ? current.getFogColor(partialTicks) : remoteFog(dimension, sky, elevation);
+        float dim = 1 - 0.5f * storm;
+        red = (float) fog.xCoord * (1 - 0.5f * rain) * dim;
+        green = (float) fog.yCoord * (1 - 0.5f * rain) * dim;
+        blue = (float) fog.zCoord * (1 - 0.4f * rain) * dim;
+        var color = custom == null ? fallback : custom.color();
+        skyRed = (float) color.xCoord;
+        skyGreen = (float) color.yCoord;
+        skyBlue = (float) color.zCoord;
+        eyeLight = blocks == null ? 0 : SceneLights.sample(blocks, x, y, z, 0);
+        eyeFluid = fluid(blocks, x, y, z, sample.y() - y);
+        float distance = (float) Math.max(
+            0,
+            exit.sub(camera.eye())
+                .dot(camera.forward()));
+        int horizon = Math.max(radius, PortalDistantTerrain.distanceChunks());
+        fogStart = distance + horizon * (sky ? 9 : 5);
+        fogEnd = distance + horizon * 16;
+    }
+
+    private Vec3 biomeSky(float elevation, float storm, float flash) {
         int color = !sky ? 0 : biome == null ? 0x78a7ff : biome.getSkyColorByTemp(temperature);
         float light = clamp(2 * elevation + 0.5f) / 255;
         float r = light * (color >> 16 & 255), g = light * (color >> 8 & 255), b = light * (color & 255);
@@ -125,18 +153,10 @@ public class PortalEnvironment {
         r += (thundercloud - r) * storm * 0.75f;
         g += (thundercloud - g) * storm * 0.75f;
         b += (thundercloud - b) * storm * 0.75f;
-        skyRed = r + (0.8f - r) * flash * 0.45f;
-        skyGreen = g + (0.8f - g) * flash * 0.45f;
-        skyBlue = b + (1 - b) * flash * 0.45f;
-        eyeLight = blocks == null ? 0 : SceneLights.sample(blocks, x, y, z, 0);
-        eyeFluid = fluid(blocks, x, y, z, sample.y() - y);
-        float distance = (float) Math.max(
-            0,
-            exit.sub(camera.eye())
-                .dot(camera.forward()));
-        int horizon = Math.max(radius, PortalDistantTerrain.distanceChunks());
-        fogStart = distance + horizon * (sky ? 9 : 5);
-        fogEnd = distance + horizon * 16;
+        return Vec3.createVectorHelper(
+            r + (0.8f - r) * flash * 0.45f,
+            g + (0.8f - g) * flash * 0.45f,
+            b + (1 - b) * flash * 0.45f);
     }
 
     private Vec3D sample(Vec3D exit, PortalSnapshot portal) {
@@ -257,6 +277,15 @@ public class PortalEnvironment {
         return endSky;
     }
 
+    protected boolean hasSkyRenderer() {
+        return skyRenderer != null;
+    }
+
+    protected boolean drawSkyRenderer(Minecraft client) {
+        skyState();
+        return skySource.render(client, skyRenderer, partialTicks);
+    }
+
     public float ambient() {
         return ambient;
     }
@@ -292,8 +321,10 @@ public class PortalEnvironment {
         GL11.glClearDepth(1);
         GL11.glClearColor(red, green, blue, 1);
         GL11.glClear(GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT);
-        if (!sky && !endSky) return;
+        if (!sky && !endSky && !hasSkyRenderer()) return;
         camera.applySky(scratch);
+        if (hasSkyRenderer() && drawSkyRenderer(mc)) return;
+        if (!sky && !endSky) return;
         if (endSky) {
             beginEndSky(mc);
             drawEndSky();

@@ -1000,14 +1000,18 @@ public class PortalTravel {
     }
 
     private static boolean intersects(Surface surface, AxisAlignedBB box, double verticalMargin) {
+        return intersects(surface, box, verticalMargin, 0);
+    }
+
+    private static boolean intersects(Surface surface, AxisAlignedBB box, double verticalMargin, double wallMargin) {
         var area = surface.front()
             .portal()
             .bounds();
-        return area.minX() < box.maxX && area.maxX() > box.minX
+        return area.minX() < box.maxX + wallMargin && area.maxX() > box.minX - wallMargin
             && area.minY() < box.maxY + verticalMargin
             && area.maxY() > box.minY - verticalMargin
-            && area.minZ() < box.maxZ
-            && area.maxZ() > box.minZ;
+            && area.minZ() < box.maxZ + wallMargin
+            && area.maxZ() > box.minZ - wallMargin;
     }
 
     /** Reuse the movement index for native step and collision calls, including both sides of each face. */
@@ -1022,7 +1026,7 @@ public class PortalTravel {
         var first = regionAt(world, region((box.minX + box.maxX) * .5), region((box.minZ + box.maxZ) * .5));
         List<PortalFace> faces = null;
         for (var surface = first; surface != null; surface = surface.next()) {
-            if (!intersects(surface, box, verticalMargin)) continue;
+            if (!intersects(surface, box, verticalMargin, PortalSnapshot.WALL_INSET)) continue;
             if (faces == null) faces = new ArrayList<>(2);
             faces.add(surface.front());
             if (surface.back() != null) faces.add(surface.back());
@@ -1139,7 +1143,7 @@ public class PortalTravel {
         double distance = dx * dx + dy * dy + dz * dz;
         if (!(distance > 0 && distance <= MAX_STEP * MAX_STEP)) return;
         var entity = movement.entity;
-        double half = entity.width * .5 + 1e-4;
+        double half = entity.width * .5 + PortalSnapshot.WALL_INSET + 1e-4;
         double feet = (step == null ? y - entity.posY : entity.getEyeHeight()) + entity.yOffset;
         double x0 = Math.min(movement.x, x) - half, x1 = Math.max(movement.x, x) + half;
         double y0 = Math.min(movement.y, y) - Math.max(0, feet) - .251;

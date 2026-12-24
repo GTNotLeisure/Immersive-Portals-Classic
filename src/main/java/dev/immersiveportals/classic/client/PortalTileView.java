@@ -25,8 +25,10 @@ import dev.immersiveportals.classic.ImmersivePortals;
 import dev.immersiveportals.classic.api.PortalContext;
 import dev.immersiveportals.classic.api.client.PortalTargets;
 import dev.immersiveportals.classic.compat.BlockMenu;
+import dev.immersiveportals.classic.compat.ConduitMenu;
 import dev.immersiveportals.classic.compat.FmlMenu;
 import dev.immersiveportals.classic.compat.MachineMenus;
+import dev.immersiveportals.classic.compat.Mods;
 import dev.immersiveportals.classic.net.EntityMenuMessage.Open;
 import dev.immersiveportals.classic.net.MenuWidgetMessage;
 import dev.immersiveportals.classic.net.PortalNetwork;
@@ -87,7 +89,7 @@ public class PortalTileView {
             return player != null && context.player() == player
                 && context.source() == player.worldObj
                 && player.inventory.currentItem == aim.slot()
-                && (!player.isSneaking() || held == null)
+                && acceptsHand(player, context, aim)
                 && ItemStack.areItemStacksEqual(player.getHeldItem(), held)
                 && player.inventory.getItemStack() == null
                 && player.ticksExisted - tick >= 0
@@ -138,13 +140,21 @@ public class PortalTileView {
         request(player, ray, aim, PortalTargets.target(false));
     }
 
+    private static boolean acceptsHand(EntityPlayer player, PortalContext context, Aim aim) {
+        return !player.isSneaking() || player.getHeldItem() == null
+            || Mods.enderMenus() && ConduitMenu.tool(
+                player,
+                context.world()
+                    .getBlock(aim.x(), aim.y(), aim.z()));
+    }
+
     public static void request(EntityPlayer player, PortalRay ray, Aim aim, PortalContext context) {
         if (context == null || context.player() != player
             || context.ray() != ray
             || aim.y() < 0
             || !context.atBlock(aim.x(), aim.y(), aim.z())
             || context.hit().sideHit != aim.side()
-            || player.isSneaking() && player.getHeldItem() != null
+            || !acceptsHand(player, context, aim)
             || player.inventory.getItemStack() != null) {
             pending = null;
             return;

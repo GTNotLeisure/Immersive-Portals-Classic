@@ -20,6 +20,8 @@ import dev.immersiveportals.classic.core.math.Warp;
 
 public class PortalSnapshot {
 
+    public static final double WALL_INSET = 1.0 / 16;
+
     private final UUID id;
     private final String dimension;
     private final Frame3D frame;

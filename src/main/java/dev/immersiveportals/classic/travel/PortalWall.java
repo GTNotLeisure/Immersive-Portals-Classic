@@ -163,6 +163,16 @@ public class PortalWall {
         retain(mover, contact, registry);
     }
 
+    protected static boolean crossed(Entity mover, PortalFace face) {
+        var contact = CONTACTS.get(mover);
+        return contact != null && contact.face() == face
+            && contact.world() == mover.worldObj
+            && contact.round() == PortalTravel.motionRound()
+            && contact.sweep() != null
+            && contact.sweep()
+                .contains(center(mover, position(mover)));
+    }
+
     /**
      * A contracted position check or another accepted packet may follow a crossing before the server tick ends.
      */
@@ -229,7 +239,7 @@ public class PortalWall {
         double depth = center.sub(portal.exitOrigin())
             .dot(outward);
         double radius = extent(moved, portal);
-        if (depth >= radius || depth < -EPSILON
+        if (depth >= radius + PortalSnapshot.WALL_INSET || depth < -EPSILON
             || world.getCollidingBoundingBoxes(moved, PortalSweep.body(moved, point))
                 .isEmpty())
             return;
@@ -287,7 +297,9 @@ public class PortalWall {
         var center = center(mover, position);
         double radius = extent(mover, portal);
         double gap = portal.signedDistance(center);
-        if (gap >= radius - EPSILON || !position.isFinite()) return false;
+        if (gap >= radius + PortalSnapshot.WALL_INSET || !position.isFinite()) return false;
+        if (gap >= radius - EPSILON && world.getCollidingBoundingBoxes(mover, PortalSweep.body(mover, position))
+            .isEmpty()) return false;
         double before = portal.signedDistance(center(mover, contact.start()));
         boolean crossed = gap < -EPSILON || gap <= 1e-9 && before > EPSILON;
         if (crossed && (contact.sweep() == null || !contact.sweep()
@@ -302,7 +314,11 @@ public class PortalWall {
             .isEmpty()) return false;
         var normal = portal.frame()
             .normal();
-        var safe = position.addScaled(normal, radius + CLEARANCE - gap);
+        double depth = PortalContact.axialWall(normal)
+            ? PortalCollision.backingDepth(mover, world, position, portal.plane())
+            : 0;
+        double lip = Math.max(0, Math.min(depth, PortalSnapshot.WALL_INSET));
+        var safe = position.addScaled(normal, radius + lip + CLEARANCE - gap);
         if (!clear(mover, contact, position, safe)) {
             safe = contact.start();
             if (before < radius || position.distanceSquaredTo(safe) > 32 * 32 || !clear(mover, contact, position, safe))

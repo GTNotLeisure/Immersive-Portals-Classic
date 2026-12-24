@@ -46,6 +46,8 @@ public class PortalDistantTerrain implements AutoCloseable {
     private static final int PREFETCH_SCAN = QUEUE_LIMIT * 4;
     private static final long CACHE_BYTES = 64L * 1024 * 1024;
     private static final int CACHE_SECTIONS = 1536;
+    private static final int DETAIL_RADIUS = 16;
+    private static final int CLOSE_REGION_LIMIT = 16;
     private static final long VIEW_LIFETIME = 500_000_000L;
     private static final boolean TRACE = Boolean.getBoolean("ipclassic.debugTransfer");
     private static volatile Statistics statistics = new Statistics(0, 0, 0, 0, 0, 0, 0);
@@ -83,7 +85,7 @@ public class PortalDistantTerrain implements AutoCloseable {
     private int returnCursor;
     private int nextRead;
 
-    private record Read(Section section, Entry entry, RoxyLodSource reader, boolean sky,
+    private record Read(Section section, Entry entry, RoxyLodSource reader, boolean sky, long close, boolean detailed,
         CompletableFuture<Tile> result) {}
 
     private record RemoteRead(Section section, long revision, long hidden, CompletableFuture<Tile> result) {}
@@ -238,6 +240,9 @@ public class PortalDistantTerrain implements AutoCloseable {
     private static class Entry {
 
         private Tile tile;
+        private Tile replacement;
+        private long close;
+        private boolean detailed;
         private WeakReference<RoxyLodSource> preview;
         private boolean previewSky;
         private boolean missing;
@@ -271,7 +276,12 @@ public class PortalDistantTerrain implements AutoCloseable {
         }
 
         private int faceBytes() {
-            return tile == null ? 0 : tile.faces().length * Long.BYTES;
+            return faceBytes(tile) + faceBytes(replacement);
+        }
+
+        private static int faceBytes(Tile data) {
+            return data == null ? 0
+                : data.faces().length * (data.regions() == null ? Long.BYTES : Long.BYTES + Short.BYTES);
         }
 
         private int size() {
@@ -294,7 +304,8 @@ public class PortalDistantTerrain implements AutoCloseable {
         private boolean matches(Tile next) {
             return tile != null && next != null
                 && tile.palette() == next.palette()
-                && Arrays.equals(tile.faces(), next.faces());
+                && Arrays.equals(tile.faces(), next.faces())
+                && Arrays.equals(tile.regions(), next.regions());
         }
 
         private Coverage mask(Request request) {
@@ -414,8 +425,15 @@ public class PortalDistantTerrain implements AutoCloseable {
                     entry.previewSky = job.sky();
                 }
                 entry.retryAt = now + (tile == null ? 2_000_000_000L : 8_000_000_000L);
+                entry.close = job.close();
+                entry.detailed = job.detailed();
                 // A missing database section may still have usable, independently authorized history.
                 if (tile == null && (entry.tile == null || entry.remoteRevision != 0) || entry.matches(tile)) continue;
+                if (tile != null && entry.surface != null && entry.remoteRevision == 0) {
+                    entry.replacement = tile;
+                    bytes += Entry.faceBytes(tile);
+                    continue;
+                }
                 bytes -= entry.size();
                 entry.releaseMeshes();
                 entry.remoteRevision = 0;
@@ -468,10 +486,10 @@ public class PortalDistantTerrain implements AutoCloseable {
     /*
      * The old world's reader will close on departure. Bake one cached tile after the visible and near work.
      */
-    protected void prepareReturn(int cx, int cy, int cz, int radius) {
-        if (source == null || distance <= 0 || bytes >= CACHE_BYTES * 3 / 4) return;
+    protected boolean prepareReturn(int cx, int cy, int cz, int radius) {
+        if (source == null || distance <= 0 || bytes >= CACHE_BYTES * 3 / 4) return false;
         saveSource = true;
-        if (uploads != 0) return;
+        if (uploads != 0) return false;
         try {
             if (sourcePlan == null || sourcePlan.x != cx
                 || sourcePlan.y != cy
@@ -485,16 +503,21 @@ public class PortalDistantTerrain implements AutoCloseable {
                 returnCursor = (returnCursor + 1) % requests.size();
                 var entry = cache.get(request.section());
                 if (entry == null || entry.remoteRevision != 0 || entry.tile == null || entry.pending) continue;
+                if (entry.replacement != null && entry.lastFrame != frame && System.nanoTime() < deadline) {
+                    replace(entry, request);
+                    if (uploads != 0) return true;
+                }
                 var mask = entry.mask(request);
                 if (mask == null) continue;
                 var mesh = entry.surface != null ? entry.surface : entry.meshes.get(mask);
                 if (mesh != null && mesh.materialsCurrent()) continue;
                 if (System.nanoTime() < deadline) upload(entry, request.section(), mask);
-                return;
+                return uploads != 0;
             }
         } catch (RuntimeException | LinkageError failure) {
             disable(failure);
         }
+        return false;
     }
 
     private boolean finerHistory(Section section) {
@@ -702,8 +725,12 @@ public class PortalDistantTerrain implements AutoCloseable {
             var view = local ? null : directView();
             var requests = plan.visible(distance, camera, cone, history ? this::finerHistory : null);
             boolean empty = view != null && reader != null && view.tiles.isEmpty() && !requests.isEmpty();
+            var eye = camera.eye();
+            int cx = (int) Math.floor(eye.x()) >> 4;
+            int cy = (int) Math.floor(eye.y()) >> 4;
+            int cz = (int) Math.floor(eye.z()) >> 4;
             for (var request : requests) {
-                var entry = request(request.section(), reader, plan.sky());
+                var entry = request(request, reader, plan.sky(), cx, cy, cz);
                 if (empty && !view.missing(request, entry, reader, plan.sky(), remote)) empty = false;
                 /*
                  * History retained across a quick return belongs only to remote views.
@@ -717,6 +744,8 @@ public class PortalDistantTerrain implements AutoCloseable {
                     entry = fallback(request, entry, revision);
                 }
                 if (entry == null || entry.tile == null || entry.tile.faces().length == 0) continue;
+                if (entry.replacement != null && entry.lastFrame != frame && !cached && canUpload())
+                    replace(entry, request);
                 var mask = entry.mask(request);
                 if (mask == null) continue;
                 entry.use(frame, request.distance());
@@ -728,9 +757,7 @@ public class PortalDistantTerrain implements AutoCloseable {
                     boolean deferred = now < entry.uploadAfter && entry.distance >= entry.evictedDistance
                         && bytes > CACHE_BYTES * 3 / 4;
                     // A saturated near-terrain budget must still allow occasional distant uploads.
-                    if (cached || deferred
-                        || uploads >= 2
-                        || System.nanoTime() >= deadline && (uploads > 0 || (frame & 3) != 0)) {
+                    if (cached || deferred || !canUpload()) {
                         continue;
                     }
                     mesh = upload(entry, request.section(), mask);
@@ -768,7 +795,22 @@ public class PortalDistantTerrain implements AutoCloseable {
         return worker;
     }
 
-    private Entry request(Section section, RoxyLodSource reader, boolean hasSky) {
+    private static long closeRegions(Section section, int cx, int cy, int cz) {
+        int x = cx - (section.x() << 3);
+        int y = cy - (section.y() << 3);
+        int z = cz - (section.z() << 3);
+        long mask = 0;
+        for (int dy = Math.max(0, (y - 1) >> 1); dy <= Math.min(3, (y + 1) >> 1); dy++) {
+            for (int dz = Math.max(0, (z - 1) >> 1); dz <= Math.min(3, (z + 1) >> 1); dz++) {
+                for (int dx = Math.max(0, (x - 1) >> 1); dx <= Math.min(3, (x + 1) >> 1); dx++)
+                    mask |= 1L << (dx | dz << 2 | dy << 4);
+            }
+        }
+        return mask;
+    }
+
+    private Entry request(Request request, RoxyLodSource reader, boolean hasSky, int cx, int cy, int cz) {
+        var section = request.section();
         Entry entry = cache.get(section);
         // A destination read leaves room for one history job on the shared worker.
         if (reader == null || queued() >= (reader == source ? QUEUE_LIMIT : QUEUE_LIMIT - 1)) return entry;
@@ -776,13 +818,19 @@ public class PortalDistantTerrain implements AutoCloseable {
             entry = new Entry();
             cache.put(section, entry);
         }
-        if (entry.pending || entry.arrivalFrame == frame) return entry;
+        if (entry.pending || entry.arrivalFrame == frame || entry.replacement != null) return entry;
+        boolean detailed = section.level() == 2
+            && (request.distance() <= DETAIL_RADIUS * DETAIL_RADIUS || entry.detailed);
+        long nearby = detailed ? closeRegions(section, cx, cy, cz) : 0;
+        long combined = nearby | entry.close;
+        boolean fits = Long.bitCount(combined) <= CLOSE_REGION_LIMIT;
+        boolean refine = detailed && (!entry.detailed || combined != entry.close && fits);
         /*
          * A borrowed database has no writer before handoff. Its empty reads are stable too.
          */
-        if (reader != source && entry.preview != null && entry.preview.get() == reader) {
+        if (!refine && reader != source && entry.preview != null && entry.preview.get() == reader) {
             if (entry.previewSky == hasSky) return entry;
-        } else if (entry.retryAt > now && (reader != source || entry.preview == null)) return entry;
+        } else if (!refine && entry.retryAt > now && (reader != source || entry.preview == null)) return entry;
         if (reader != source && entry.retryAt == 0
             && !retainedPreview
             && cache.size() < CACHE_SECTIONS
@@ -792,8 +840,11 @@ public class PortalDistantTerrain implements AutoCloseable {
         }
         entry.pending = true;
         var active = source;
-        pending.add(new Read(section, entry, reader, hasSky, CompletableFuture.supplyAsync(() -> {
+        var previous = entry.remoteRevision == 0 ? entry.tile : null;
+        long close = fits ? combined : nearby;
+        pending.add(new Read(section, entry, reader, hasSky, close, detailed, CompletableFuture.supplyAsync(() -> {
             if (source != active || !reader.available()) return null;
+            if (detailed) return reader.readDetailed(section.x(), section.y(), section.z(), hasSky, close, previous);
             return reader.read(section.level(), section.x(), section.y(), section.z(), hasSky);
         }, worker())));
         return entry;
@@ -871,6 +922,32 @@ public class PortalDistantTerrain implements AutoCloseable {
             });
     }
 
+    private boolean canUpload() {
+        return uploads < 2 && (System.nanoTime() < deadline || uploads == 0 && (frame & 3) == 0);
+    }
+
+    /*
+     * Keep serving the old surface until this frame can upload its replacement, including both render passes.
+     */
+    private void replace(Entry entry, Request request) {
+        bytes -= Entry.faceBytes(entry.tile);
+        entry.tile = entry.replacement;
+        entry.replacement = null;
+        entry.occupied = null;
+        entry.previous = entry.masked = null;
+        var mask = entry.mask(request);
+        if (mask != null) upload(entry, request.section(), mask);
+        else retireSurface(entry);
+    }
+
+    private void retireSurface(Entry entry) {
+        if (entry.surface == null) return;
+        retire(entry.surface);
+        entry.surface = null;
+        retired.addAll(entry.meshes.values());
+        entry.meshes.clear();
+    }
+
     private PortalSectionMesh upload(Entry entry, Section section, Coverage mask) {
         int size = section.size();
         boolean dynamic = section.level() == 2;
@@ -879,11 +956,7 @@ public class PortalDistantTerrain implements AutoCloseable {
         uploads++;
         bytes += mesh.bytes();
         if (dynamic) {
-            if (entry.surface != null) {
-                retire(entry.surface);
-                retired.addAll(entry.meshes.values());
-                entry.meshes.clear();
-            }
+            retireSurface(entry);
             entry.surface = mesh;
             return variant(entry, mask);
         }
@@ -929,6 +1002,7 @@ public class PortalDistantTerrain implements AutoCloseable {
             var viewer = Minecraft.getMinecraft().renderViewEntity;
             if (viewer != null) {
                 int x = (int) Math.floor(viewer.posX) >> 4;
+                int y = (int) Math.floor(viewer.posY) >> 4;
                 int z = (int) Math.floor(viewer.posZ) >> 4;
                 if (sourcePlan == null || sourcePlan.distance != distance
                     || Math.abs(sourcePlan.x - x) > 1
@@ -936,11 +1010,7 @@ public class PortalDistantTerrain implements AutoCloseable {
                 var requests = sourcePlan.requests;
                 // Continue the round robin next frame even when every visited tile is already fresh.
                 for (int i = 0, count = Math.min(PREFETCH_SCAN, requests.size()); i < count; i++) {
-                    request(
-                        requests.get(nextRead)
-                            .section(),
-                        source,
-                        sky);
+                    request(requests.get(nextRead), source, sky, x, y, z);
                     nextRead = (nextRead + 1) % requests.size();
                     if (queued() >= QUEUE_LIMIT) break;
                 }
@@ -977,6 +1047,7 @@ public class PortalDistantTerrain implements AutoCloseable {
                 if (faces > CACHE_BYTES / 2) {
                     faces -= entry.faceBytes();
                     entry.tile = null;
+                    entry.replacement = null;
                     entry.preview = null;
                     entry.retryAt = entry.uploadAfter;
                 }

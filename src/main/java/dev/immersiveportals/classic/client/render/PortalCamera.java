@@ -16,6 +16,7 @@ import dev.immersiveportals.classic.core.math.Mat3D;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.core.math.Warp;
 import dev.immersiveportals.classic.core.plan.ViewCone;
+import dev.immersiveportals.classic.core.portal.PortalFlags;
 import dev.immersiveportals.classic.core.portal.PortalSnapshot;
 
 public class PortalCamera {
@@ -160,7 +161,7 @@ public class PortalCamera {
                 false);
     }
 
-    private static Vec3D exitNormal(PortalSnapshot portal) {
+    protected static Vec3D exitNormal(PortalSnapshot portal) {
         return portal.warp()
             .applyDirection(
                 portal.frame()
@@ -168,15 +169,35 @@ public class PortalCamera {
             .negate();
     }
 
-    /**
-     * Keep the near plane between the transformed eye and the cut even at very small portal scales.
+    protected static double wallInset(PortalSnapshot portal, Vec3D normal, Vec3D point) {
+        if (portal.curved() || !portal.hasFlag(PortalFlags.TELEPORTABLE)
+            || Math.abs(normal.y()) > 1e-9
+            || Math.min(Math.abs(normal.x()), Math.abs(normal.z())) > 1e-9) return 0;
+        int axis = normal.dominantAxis();
+        double coordinate = point.get(axis);
+        double inset = (Math.rint(coordinate) - coordinate) * normal.get(axis);
+        return inset > 1e-9 && inset <= PortalSnapshot.WALL_INSET + 1e-9 ? inset : 0;
+    }
+
+    /*
+     * Shift depth along each view ray. Moving the vertices themselves would widen the opening at grazing angles.
      */
+    protected float wallDepth(PortalSnapshot portal, boolean deferred) {
+        var frame = portal.frame();
+        double inset = wallInset(portal, frame.normal(), frame.origin());
+        if (inset == 0) return 0;
+        double distance = portal.signedDistance(eye);
+        if (distance <= 0) return 0;
+        var matrix = deferred ? terrainClip : clip;
+        return (float) (matrix.m32() * inset / Math.max(distance - inset, 1e-6));
+    }
+
     private static double exitDepth(PortalSnapshot portal, Vec3D normal, Vec3D eye) {
-        double distance = normal.dot(
-            portal.exitOrigin()
-                .sub(eye));
+        var origin = portal.exitOrigin();
+        double distance = normal.dot(origin.sub(eye)) + wallInset(portal, normal, origin);
         if (distance <= 0) return 1.0e-4;
-        return Math.max(distance - 0.0005, Math.min(1.0e-4, distance * .5));
+        double margin = Math.max(8 * Math.ulp(16f), 4 * Math.ulp((float) distance));
+        return Math.max(distance - margin, distance * .5);
     }
 
     private static Matrix4f clipAtExit(Matrix4f lens, Vector4f plane) {

@@ -1,11 +1,12 @@
 // Adapted for Minecraft 1.7.10 from Immersive Portals Reforged. See META-INF/NOTICE.
 package dev.immersiveportals.classic.core.plan;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.PriorityQueue;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleBiFunction;
 
 import dev.immersiveportals.classic.core.math.Box3D;
 import dev.immersiveportals.classic.core.math.Vec3D;
@@ -13,6 +14,11 @@ import dev.immersiveportals.classic.core.portal.PortalFlags;
 import dev.immersiveportals.classic.core.portal.PortalSnapshot;
 
 public class ViewPlanner {
+
+    private static final Comparator<Node> ORDER = Comparator.comparingDouble(Node::priority)
+        .reversed()
+        .thenComparingInt(Node::depth)
+        .thenComparing(node -> node.portal.id());
 
     public enum Quality {
         FULL,
@@ -105,88 +111,82 @@ public class ViewPlanner {
      * While the eye has crossed ahead of the player, keep the same nested budget and reverse-face exclusions.
      */
     public static Plan crossing(PortalSnapshot portal, Vec3D eye, PortalSource source, Settings settings) {
+        return crossing(portal, eye, source, settings, null);
+    }
+
+    public static Plan crossing(PortalSnapshot portal, Vec3D eye, PortalSource source, Settings settings,
+        ToDoubleBiFunction<Node, PortalSnapshot> coverage) {
         if (settings.maxDepth() <= 0 || settings.maxViews() <= 0) return Plan.EMPTY;
         var root = crossing(portal, eye);
         if (settings.maxDepth() == 1 || settings.maxViews() == 1) return root;
-        return expand(root.roots(), source, settings, candidate -> true, new int[1]);
+        var queue = new PriorityQueue<>(ORDER);
+        queue.add(
+            root.roots()
+                .get(0));
+        return expand(queue, source, settings, candidate -> true, coverage, new int[1]);
     }
 
     public static Plan plan(String dimension, Vec3D eye, Predicate<Box3D> frustumTest, PortalSource source,
         Settings settings, Predicate<PortalSnapshot> filter) {
-        if (settings.maxDepth() <= 0 || settings.maxViews() <= 0) {
-            return Plan.EMPTY;
-        }
-        List<Node> roots = new ArrayList<>();
-        int[] culled = { 0 };
-        int views = 0;
+        return plan(dimension, eye, frustumTest, source, settings, filter, null);
+    }
 
-        List<Node> level = candidates(
+    public static Plan plan(String dimension, Vec3D eye, Predicate<Box3D> frustumTest, PortalSource source,
+        Settings settings, Predicate<PortalSnapshot> filter, ToDoubleBiFunction<Node, PortalSnapshot> coverage) {
+        if (settings.maxDepth() <= 0 || settings.maxViews() <= 0) return Plan.EMPTY;
+        int[] culled = { 0 };
+        var queue = new PriorityQueue<>(ORDER);
+        candidates(
             dimension,
             eye,
             ViewCone.UNBOUNDED,
             frustumTest,
             source,
             settings.maxDistance(),
-            1,
             null,
             filter,
+            coverage,
+            queue,
             culled);
-        level.sort(
-            Comparator.comparingDouble(Node::priority)
-                .reversed());
-        for (Node n : level) {
-            if (views >= settings.maxViews()) {
-                culled[0]++;
-                continue;
-            }
-            n.quality = qualityFor(n, settings);
-            roots.add(n);
-            views++;
-        }
-        return expand(roots, source, settings, filter, culled);
+        return expand(queue, source, settings, filter, coverage, culled);
     }
 
-    private static Plan expand(List<Node> roots, PortalSource source, Settings settings,
-        Predicate<PortalSnapshot> filter, int[] culled) {
-        int views = roots.size();
-        ArrayDeque<Node> frontier = new ArrayDeque<>(roots);
-        while (!frontier.isEmpty() && views < settings.maxViews()) {
-            Node parent = frontier.poll();
-            if (parent.depth >= settings.maxDepth() || parent.quality == Quality.DEFERRED) {
+    /*
+     * A child visible through a large opening competes with the remaining roots before they exhaust the budget.
+     */
+    private static Plan expand(PriorityQueue<Node> queue, PortalSource source, Settings settings,
+        Predicate<PortalSnapshot> filter, ToDoubleBiFunction<Node, PortalSnapshot> coverage, int[] culled) {
+        List<Node> roots = new ArrayList<>();
+        int views = 0;
+        while (!queue.isEmpty() && views < settings.maxViews()) {
+            var node = queue.remove();
+            if (node.parent == null) roots.add(node);
+            else node.parent.children.add(node);
+            if (node.quality == null) node.quality = qualityFor(node, settings);
+            views++;
+            if (views == settings.maxViews() || node.depth >= settings.maxDepth() || node.quality == Quality.DEFERRED)
                 continue;
-            }
-            List<Node> kids = candidates(
-                parent.portal.targetDimension(),
-                parent.eyeInTarget,
-                parent.cone,
+            candidates(
+                node.portal.targetDimension(),
+                node.eyeInTarget,
+                node.cone,
                 box -> true,
                 source,
                 settings.nestedDistance(),
-                parent.depth + 1,
-                parent,
+                node,
                 filter,
+                coverage,
+                queue,
                 culled);
-            kids.sort(
-                Comparator.comparingDouble(Node::priority)
-                    .reversed());
-            for (Node k : kids) {
-                if (views >= settings.maxViews()) {
-                    culled[0]++;
-                    continue;
-                }
-                k.quality = qualityFor(k, settings);
-                parent.children.add(k);
-                frontier.add(k);
-                views++;
-            }
         }
-        return new Plan(List.copyOf(roots), views, culled[0]);
+        return new Plan(List.copyOf(roots), views, culled[0] + queue.size());
     }
 
-    private static List<Node> candidates(String dimension, Vec3D eye, ViewCone cone, Predicate<Box3D> frustum,
-        PortalSource source, double reach, int depth, Node parent, Predicate<PortalSnapshot> filter, int[] culled) {
+    private static void candidates(String dimension, Vec3D eye, ViewCone cone, Predicate<Box3D> frustum,
+        PortalSource source, double reach, Node parent, Predicate<PortalSnapshot> filter,
+        ToDoubleBiFunction<Node, PortalSnapshot> coverage, PriorityQueue<Node> out, int[] culled) {
         Box3D area = Box3D.around(eye, reach, reach, reach);
-        List<Node> out = new ArrayList<>();
+        int depth = parent == null ? 1 : parent.depth + 1;
         for (PortalSnapshot p : source.portalsIn(dimension, area)) {
             if (!p.hasFlag(PortalFlags.VISIBLE) || !filter.test(p)) {
                 continue;
@@ -206,6 +206,15 @@ public class ViewPlanner {
             if (dist > reach) {
                 continue;
             }
+            double score = solidAngle(p, eye, dist);
+            if (coverage != null) {
+                double visible = coverage.applyAsDouble(parent, p);
+                if (visible <= 0) {
+                    culled[0]++;
+                    continue;
+                }
+                score = Math.min(score, visible);
+            }
             ViewCone own = ViewCone.through(p, eye);
             if (own == null) {
                 continue;
@@ -213,7 +222,7 @@ public class ViewPlanner {
             ViewCone nested = cone == ViewCone.UNBOUNDED ? own
                 : cone.mapped(p)
                     .and(own);
-            double priority = solidAngle(p, eye, dist) / depth;
+            double priority = score / depth;
             out.add(
                 new Node(
                     p,
@@ -224,7 +233,6 @@ public class ViewPlanner {
                     priority,
                     parent));
         }
-        return out;
     }
 
     public static boolean isBackOf(PortalSnapshot p, PortalSnapshot parent) {
@@ -235,7 +243,7 @@ public class ViewPlanner {
         Vec3D exit = parent.exitOrigin();
         if (p.frame()
             .origin()
-            .distanceSquaredTo(exit) > 1.0e-4) {
+            .distanceSquaredTo(exit) > 1.0e-12) {
             return false;
         }
         Vec3D exitNormal = parent.warp()
@@ -246,7 +254,7 @@ public class ViewPlanner {
             p.frame()
                 .normal()
                 .dot(exitNormal))
-            > 0.99;
+            > 1 - 1.0e-10;
     }
 
     public static double solidAngle(PortalSnapshot p, Vec3D eye, double dist) {

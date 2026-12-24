@@ -68,7 +68,7 @@ public class PortalCollision {
             mover.dimension,
             bounds.center(),
             bounds.halfExtents()
-                .length() + EPSILON);
+                .length() + PortalSnapshot.WALL_INSET);
         if (faces.isEmpty()) return local;
         PortalFace nearest = null;
         Box3D projected = null;
@@ -90,9 +90,11 @@ public class PortalCollision {
                 || portal.hasFlag(PortalFlags.PLAYER_SPECIFIC) && !(mover instanceof EntityPlayer)) continue;
             double gap = portal.signedDistance(body);
             boolean checking = check == face;
-            if (!checking && (gap < -EPSILON || bounds.sideOf(portal.plane()) != Box3D.PlaneSide.STRADDLING)) continue;
+            if (!checking && gap < -EPSILON) continue;
             var normal = portal.frame()
                 .normal();
+            boolean lip = !checking && bounds.sideOf(portal.plane()) != Box3D.PlaneSide.STRADDLING;
+            if (lip && (local.isEmpty() || !upright(portal) || !inset(local, portal.plane()))) continue;
             double approach = -sweep.dot(normal);
             if (Math.abs(gap) <= EPSILON && approach < -EPSILON) continue;
             double reach = (Math.abs(normal.x()) + Math.abs(normal.z())) * mover.width * .5
@@ -124,9 +126,9 @@ public class PortalCollision {
                     .applyBox(probe);
             } else if (upright(portal)) {
                 wall = PortalWall.supported(mover, face) && PortalContact.fitsEntry(mover, portal, body);
-                if (!wall && (checking || !PortalContact.fitsEntry(mover, portal, atContact))) continue;
+                if (!wall && (checking || lip || !PortalContact.fitsEntry(mover, portal, atContact))) continue;
                 var behind = wallHalf(
-                    bounds,
+                    lip ? bounds.expandTowards(normal.mul(-PortalSnapshot.WALL_INSET)) : bounds,
                     portal.plane(),
                     false,
                     checking ? Double.POSITIVE_INFINITY : mover.width * .5);
@@ -183,6 +185,11 @@ public class PortalCollision {
             .approxEquals(Vec3D.UNIT_Y, 1e-9)) return false;
         var axis = warp.applyDirection(normal);
         return Math.min(Math.abs(axis.x()), Math.abs(axis.z())) <= 1e-9;
+    }
+
+    private static boolean inset(List<AxisAlignedBB> obstacles, Plane3D plane) {
+        for (var obstacle : obstacles) if (obstacle != null && PortalSweep.inset(obstacle, plane)) return true;
+        return false;
     }
 
     private static boolean bounded(Box3D box) {
@@ -270,11 +277,9 @@ public class PortalCollision {
          * Cut in the destination so the mapped box ends exactly at the backing floor or wall.
          */
         var warp = portal.warp();
-        var projected = wallHalf(
-            warp.applyBox(box(body)),
-            warp.applyPlane(portal.plane()),
-            false,
-            Double.POSITIVE_INFINITY);
+        var exit = warp.applyPlane(portal.plane())
+            .flipped();
+        var projected = wallHalf(warp.applyBox(box(body)), exit, true, Double.POSITIVE_INFINITY);
         if (projected == null) return true;
         if (!bounded(projected)) return false;
         int dimension = Integer.parseInt(portal.targetDimension());
@@ -289,7 +294,10 @@ public class PortalCollision {
         var query = nativeBox(projected);
         var boxes = obstacles(entity, destination, projected, query);
         if (boxes == null) return false;
-        for (var obstacle : boxes) if (obstacle != null && obstacle.intersectsWith(query)) return false;
+        for (var obstacle : boxes) {
+            if (obstacle != null && obstacle.intersectsWith(query) && PortalSweep.blocks(query, obstacle, exit))
+                return false;
+        }
         return true;
     }
 
@@ -334,7 +342,8 @@ public class PortalCollision {
         double dx = x + (normal.x() > 0 ? 1 : 0) - origin.x();
         double dy = y + (normal.y() > 0 ? 1 : 0) - origin.y();
         double dz = z + (normal.z() > 0 ? 1 : 0) - origin.z();
-        return dx * normal.x() + dy * normal.y() + dz * normal.z() <= EPSILON;
+        double depth = dx * normal.x() + dy * normal.y() + dz * normal.z();
+        return depth <= EPSILON || PortalContact.axialWall(normal) && depth <= PortalSnapshot.WALL_INSET + 1e-9;
     }
 
     /**
@@ -370,23 +379,47 @@ public class PortalCollision {
                 mover.dimension,
                 center,
                 bounds.halfExtents()
-                    .length() + EPSILON);
+                    .length() + PortalSnapshot.WALL_INSET);
         } else {
             if (!(world instanceof WorldServer server)) return null;
             faces = PortalTravel.collisionFaces(server, mover.boundingBox);
             if (faces.isEmpty() || !PortalTravel.eligible(mover)) return null;
         }
+        PortalSnapshot current = null;
         for (var face : faces) {
             var portal = face.portal();
             double gap = portal.signedDistance(center);
-            if (gap < -EPSILON || gap >= PortalWall.extent(mover, portal)
+            double radius = PortalWall.extent(mover, portal);
+            if (gap >= radius + PortalSnapshot.WALL_INSET || gap <= -radius
+                || gap < -EPSILON && !crossing(mover, face)
                 || !PortalWall.shared(mover, face)
                 || !PortalContact.fitsEntry(mover, portal, center)
                 || (world.isRemote ? denied(portal) : !NetherPortals.intact(face.group()))
                 || !clearRemote(mover, portal)) continue;
-            return portal;
+            if (gap < -EPSILON) return portal;
+            if (current == null) current = portal;
         }
-        return null;
+        return current;
+    }
+
+    /*
+     * A client step can put the eyes past the plane before the server delivers the world change.
+     */
+    private static boolean crossing(Entity mover, PortalFace face) {
+        var portal = face.portal();
+        if (!PortalContact.axialWall(
+            portal.plane()
+                .normal()))
+            return false;
+        return mover.worldObj.isRemote ? crossingClient(mover, portal) : PortalWall.crossed(mover, face);
+    }
+
+    @SideOnly(Side.CLIENT)
+    private static boolean crossingClient(Entity mover, PortalSnapshot portal) {
+        return localPlayer(mover) && (portal.id()
+            .equals(PortalHandoff.pendingFace())
+            || portal.signedDistance(new Vec3D(mover.lastTickPosX, mover.lastTickPosY, mover.lastTickPosZ))
+                >= -EPSILON);
     }
 
     /**
@@ -426,7 +459,8 @@ public class PortalCollision {
             var obstacle = local.get(i);
             if (obstacle == null) continue;
             var block = box(obstacle);
-            var front = wallHalf(block, plane, true, Double.POSITIVE_INFINITY);
+            var front = PortalSweep.inset(obstacle, plane) ? null
+                : wallHalf(block, plane, true, Double.POSITIVE_INFINITY);
             if (front == block) {
                 if (result != null) result.add(obstacle);
                 continue;
@@ -516,8 +550,12 @@ public class PortalCollision {
         var result = new ArrayList<>(near);
         var reverse = portal.warp()
             .inverse();
+        var exit = portal.warp()
+            .applyPlane(portal.plane())
+            .flipped();
         for (var obstacle : obstacles) {
-            if (obstacle == null || !obstacle.intersectsWith(query)) continue;
+            if (obstacle == null || !obstacle.intersectsWith(query) || shared && PortalSweep.inset(obstacle, exit))
+                continue;
             var remote = box(obstacle);
             var overlap = remote.intersection(projected);
             if (overlap == null || !shared && !portal.projectsInside(reverse.applyPoint(overlap.center()))) continue;

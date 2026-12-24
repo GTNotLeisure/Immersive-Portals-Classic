@@ -1047,12 +1047,13 @@ public class PortalShaderView implements AutoCloseable {
         private void celestialBodies(Minecraft client, View view) {
             var environment = view.environment();
             boolean end = environment.hasEndSky();
-            if (!end && (!environment.hasSky() || environment.rain() >= 1)) return;
+            boolean custom = environment.hasSkyRenderer();
+            if (!custom && !end && (!environment.hasSky() || environment.rain() >= 1)) return;
             boolean bodies = !end && PortalCompatibility.celestialBodies(false);
             boolean sun = bodies && pipeline.shouldRenderSun();
             boolean moon = bodies && pipeline.shouldRenderMoon();
             boolean stars = !end && pipeline.shouldRenderStars() && environment.starsVisible();
-            if (!end && !sun && !moon && !stars) return;
+            if (!custom && !end && !sun && !moon && !stars) return;
             var phase = pipeline.getPhase();
             BatchStateGuard.beforeChange();
             GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
@@ -1061,6 +1062,14 @@ public class PortalShaderView implements AutoCloseable {
                     .applySky(matrix);
                 GL11.glPushMatrix();
                 try {
+                    if (custom) {
+                        pipeline.setPhase(WorldRenderingPhase.SKY);
+                        pipeline.rebindCurrentPass();
+                        if (environment.drawSkyRenderer(client)) {
+                            BatchStateGuard.beforeChange();
+                            return;
+                        }
+                    }
                     if (end) {
                         environment.beginEndSky(client);
                         pipeline.setPhase(WorldRenderingPhase.SKY);

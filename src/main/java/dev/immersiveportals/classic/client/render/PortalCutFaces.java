@@ -87,12 +87,19 @@ public class PortalCutFaces {
         } else {
             var r = portal.shape()
                 .bounds();
+            var normal = PortalCamera.exitNormal(portal);
+            double offset = -PortalCamera.wallInset(portal, normal, portal.exitOrigin()) / portal.warp()
+                .scale();
             add(
                 portal,
-                portal.surfacePoint(r.minU(), r.minV()),
-                portal.surfacePoint(r.maxU(), r.minV()),
-                portal.surfacePoint(r.maxU(), r.maxV()),
-                portal.surfacePoint(r.minU(), r.maxV()),
+                portal.frame()
+                    .toWorld(r.minU(), r.minV(), offset),
+                portal.frame()
+                    .toWorld(r.maxU(), r.minV(), offset),
+                portal.frame()
+                    .toWorld(r.maxU(), r.maxV(), offset),
+                portal.frame()
+                    .toWorld(r.minU(), r.maxV(), offset),
                 false);
         }
         var box = faces.get(0)

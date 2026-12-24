@@ -42,6 +42,19 @@ public class PortalViewTransition {
         return awaiting != null && (portal == null || portal == awaiting);
     }
 
+    protected boolean insideBacking(Minecraft client, float partial) {
+        var face = crossing;
+        if (face == null || correction != PortalHandoff.correction()
+            || perspective != 0
+            || PortalHandoff.denied(face.id())
+            || !face.dimension()
+                .equals(Integer.toString(client.thePlayer.dimension)))
+            return false;
+        var head = pivot(client, partial);
+        return face.projectsInside(head)
+            && Math.abs(face.signedDistance(head)) <= client.thePlayer.width * .5 + PortalSnapshot.WALL_INSET;
+    }
+
     protected boolean headCrossed(PortalSnapshot portal, Vec3D head, int view) {
         if (perspective != view || correction != PortalHandoff.correction()
             || lastPoint == null
@@ -171,7 +184,10 @@ public class PortalViewTransition {
                 if (portal.hasFlag(PortalFlags.VISIBLE | PortalFlags.TELEPORTABLE)
                     && !portal.hasFlag(PortalFlags.MIRROR)
                     && !portal.hasFlag(PortalFlags.CLOSING)
-                    && pending.equals(portal.id())) return portal;
+                    && pending.equals(portal.id())) {
+                    crossing = portal;
+                    return portal;
+                }
             }
             return null;
         }

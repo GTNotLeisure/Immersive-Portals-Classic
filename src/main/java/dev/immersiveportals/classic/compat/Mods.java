@@ -23,6 +23,7 @@ public enum Mods implements IMod, ITargetMod {
     Roxy(Id.ROXY, "net.rasanovum.roxy.legacy.loader.RoxyCorePlugin"),
     Voxy(Id.VOXY),
     JourneyMap(Id.JOURNEY_MAP),
+    Waystones(Id.WAYSTONES),
     Waila(Id.WAILA),
     WailaPlugins(Id.WAILA_PLUGINS),
     GuideNH(Id.GUIDE_NH),
@@ -91,6 +92,7 @@ public enum Mods implements IMod, ITargetMod {
         public static final String ROXY = "roxy";
         public static final String VOXY = "voxy";
         public static final String JOURNEY_MAP = "journeymap";
+        public static final String WAYSTONES = "waystones";
         public static final String WAILA = "Waila";
         public static final String WAILA_PLUGINS = "wailaplugins";
         public static final String GUIDE_NH = "guidenh";
@@ -158,6 +160,7 @@ public enum Mods implements IMod, ITargetMod {
 
     private static final Map<String, ComparableVersion> VERSIONS = new ConcurrentHashMap<>();
     private static final Detected ABSENT = new Detected(null, null, null);
+    private static volatile Boolean enderMenus;
     private volatile Detected detected;
     private final String modid;
     private final TargetModBuilder targetBuilder;
@@ -185,6 +188,7 @@ public enum Mods implements IMod, ITargetMod {
             String version = container.getVersion();
             mod.detected = new Detected(container, version, version == null ? null : new ComparableVersion(version));
         }
+        enderMenus = supportsEnderMenus();
     }
 
     public ModContainer container() {
@@ -222,6 +226,12 @@ public enum Mods implements IMod, ITargetMod {
 
     public static boolean tinkersTools() {
         return TinkersConstruct.between("1.14.124-GTNH", "1.14.126-GTNH");
+    }
+
+    public static boolean waystones() {
+        return Waystones.atLeast("1.0.16") && "Waystones-X".equals(
+            Waystones.container()
+                .getName());
     }
 
     public static boolean craftingStationMenus() {
@@ -321,6 +331,11 @@ public enum Mods implements IMod, ITargetMod {
     }
 
     public static boolean enderMenus() {
+        var supported = enderMenus;
+        return supported != null ? supported : supportsEnderMenus();
+    }
+
+    private static boolean supportsEnderMenus() {
         return EnderIO.between("2.10.55", "2.10.56") && EnderCore.isVersion("0.5.15");
     }
 

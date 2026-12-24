@@ -202,10 +202,9 @@ public class CommandStick extends PortalToolItem {
         lines.add(
             EnumChatFormatting.AQUA + StatCollector
                 .translateToLocalFormatted("ipclassic.stick.mode", StatCollector.translateToLocal(preset.key)));
-        lines.add(StatCollector.translateToLocal("ipclassic.stick.use"));
-        lines.add(StatCollector.translateToLocal("ipclassic.stick.cycle"));
         if (preset.needsPortal()) {
             lines.add(StatCollector.translateToLocalFormatted("ipclassic.stick.aim", PortalAnchor.RANGE));
         }
+        if (showControls(lines)) controls(lines, "stick.use", "stick.cycle");
     }
 }

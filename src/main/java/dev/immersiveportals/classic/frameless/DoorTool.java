@@ -26,6 +26,7 @@ import dev.immersiveportals.classic.api.PortalRegistry;
 import dev.immersiveportals.classic.client.DoorControls;
 import dev.immersiveportals.classic.config.PortalConfig;
 import dev.immersiveportals.classic.editor.EditorHud;
+import dev.immersiveportals.classic.editor.EditorStyle;
 import dev.immersiveportals.classic.editor.PortalReport;
 import dev.immersiveportals.classic.editor.WandState;
 import dev.immersiveportals.classic.item.PortalCreativeTab;
@@ -276,8 +277,10 @@ public class DoorTool extends PortalToolItem {
     @Override
     @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, EntityPlayer player, List<String> lines, boolean advanced) {
-        if (kind == Kind.TUNER) {
-            var state = WandState.read(stack);
+        var id = selected(stack);
+        var site = id == null ? null : savedSite(stack);
+        var state = kind == Kind.TUNER ? WandState.read(stack) : null;
+        if (state != null) {
             String snap = StatCollector
                 .translateToLocalFormatted("ipclassic." + WandState.snapKey(state.activeGrid()), state.activeGrid());
             String orient = StatCollector.translateToLocal(state.flat() ? "ipclassic.ui.flat" : "ipclassic.ui.upright");
@@ -294,10 +297,6 @@ public class DoorTool extends PortalToolItem {
                     "ipclassic.wand.size",
                     PortalReport.number(state.previewWidth()),
                     PortalReport.number(state.previewHeight())));
-            lines.add(StatCollector.translateToLocal("ipclassic.tuner.use"));
-            lines.add(StatCollector.translateToLocal("ipclassic.wand.settings"));
-            if (state.mode() == WandState.Mode.QUICK || pairing(stack) != null)
-                lines.add(StatCollector.translateToLocal("ipclassic.tuner.extra"));
             if (state.entry() != null) {
                 var e = state.entry();
                 lines.add(
@@ -316,22 +315,42 @@ public class DoorTool extends PortalToolItem {
             }
         } else {
             var size = settings(stack);
-            lines.add(StatCollector.translateToLocalFormatted("ipclassic.projector.size", size.width(), size.height()));
-            lines.add(StatCollector.translateToLocal(getUnlocalizedName() + ".use"));
-            lines.add(StatCollector.translateToLocal(getUnlocalizedName() + ".extra"));
+            lines.add(EnumChatFormatting.AQUA + EditorStyle.text("projector.size", size.width(), size.height()));
+            if (kind == Kind.LAUNCHER) {
+                lines.add(EnumChatFormatting.GOLD + EditorStyle.text("launcher.range", launcherRange(stack)));
+                if (site != null) lines.add(EnumChatFormatting.YELLOW + EditorStyle.text("launcher.locked"));
+            } else lines.add(EnumChatFormatting.GRAY + EditorStyle.text("anchor.extra"));
         }
-        var id = selected(stack);
-        if (id == null) return;
-        var site = DoorSite.read(data(stack).getCompoundTag("Site"));
         if (site != null) lines.add(
-            StatCollector.translateToLocalFormatted(
-                "ipclassic.door.selection",
+            EnumChatFormatting.GREEN + EditorStyle.text(
+                "door.selection",
                 id.toString()
                     .substring(0, 8),
                 site.dimension(),
                 site.x(),
                 site.y(),
                 site.z()));
+        if (!showControls(lines)) return;
+        switch (kind) {
+            case ANCHOR -> controls(lines, "anchor.use");
+            case LAUNCHER -> {
+                controls(lines, "launcher.use", "launcher.clear");
+                if (site == null) controls(lines, "launcher.height", "launcher.width");
+                controls(lines, "launcher.extra");
+            }
+            case TUNER -> {
+                controls(
+                    lines,
+                    state.mode()
+                        .key() + ".controls");
+                if (state.mode() == WandState.Mode.DRAG) controls(lines, "grid.drag.move");
+                controls(lines, state.pending() ? "grid.back" : "grid.change", "grid.scroll", "wand.settings");
+                if (state.mode() == WandState.Mode.QUICK || pairing(stack) != null)
+                    controls(lines, "tuner.extra", "tuner.air");
+                if (!state.pending()) controls(lines, "wand.pick");
+                controls(lines, "wand.undo", "wand.transform", "wand.axis", "wand.adjust");
+            }
+        }
     }
 
     @Override

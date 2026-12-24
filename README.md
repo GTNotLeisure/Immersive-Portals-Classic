@@ -21,15 +21,24 @@ Light any closed obsidian frame in the Overworld or the Nether to create a seaml
 
 ### Custom Portals & Editing Tools
 
+Hover over a tool in your inventory to see its current settings. Hold **Shift** to show one action and its shortcut per line. The hints follow your bindings for attack, use, pick block and sneak.
+
 Commands and editing tools require operator permission level 2 by default. Enabling `creativeEditing` allows non-operator Creative players to create and edit their own portal groups. Frame-bound portals can only be inspected or removed; custom portals can be freely moved, resized, reshaped, and rotated.
 
 #### Portal Tuner (`/ipr tuner`)
-Unified tool combining custom portal placement/editing and quick door tuning, with a live translucent HUD that can be toggled into interactive cursor mode via an unbound keybind (`Controls → Immersive Portals Classic → Toggle Tuner HUD Cursor`) to click controls or drag the HUD freely.
-- **Quick link & editing**: Right-click a block or open air to mark the entrance, move to the destination (even in another dimension), and right-click again to place the exit (ignoring block obstructions on the second end). Right-click an existing portal to tune or edit it; sneak + right-click to open the full editor GUI.
-- **Precision modes**: Sneak + left-click to cycle modes (**Quick**, **3 points**, **Drag**, **Copy**); sneak + scroll to adjust grid snapping down to **1/64 block** (or free placement). Left-click during placement to step back, or left-click any portal when idle to open its editor. Middle-click picks an aimed portal's dimensions (sneak + middle-click undoes).
-  - **3 points**: Pick bottom-left, bottom-right, and top-left corners at each end; exit width sets scale.
-  - **Drag**: Slide an opening in its plane from the center, or resize edges/corners with optional width/height/aspect locks and opposite-handle or center pinning.
-  - **Copy**: Create a one-way copy that shares the original exit.
+Use the tuner to create, edit and pair portals. To click or drag the HUD, bind `Controls → Immersive Portals Classic → Toggle Tuner HUD Cursor`. Press the same key again to resume movement.
+
+When the tuner has no pending action, **sneak + left-click** to cycle modes. The creative tab also offers each mode as a preset. Left-click to step back during placement or to edit an existing portal when idle. Middle-click copies the targeted portal's dimensions. Sneak + middle-click undoes an edit.
+
+| Tuner mode | How to use it |
+| --- | --- |
+| Quick | Right-click a block or open air to mark the entrance. Right-click again to place the exit, even across dimensions. The second placement ignores obstructions. Right-click an existing portal to tune or edit it, or sneak + right-click for the full editor. |
+| 3 points | Right-click bottom left, bottom right, then top left. Repeat at the exit, which can be in another dimension. The exit width sets the scale while preserving the original proportions. |
+| Drag | Hold the right mouse button and drag, or right-click twice. Drag the center to move the opening in its plane or grab an edge or corner to resize both ends. Hold Alt when grabbing to move from anywhere. The panel can lock width, height or proportions and pin the opposite handle or center. |
+| Copy | Right-click an editable portal face, then right-click the new location. The one-way copy shares the original exit. |
+
+Sneak + scroll changes snapping. For fine snapping outside Quick mode, enter a denominator from 3 to 64 in the Tool page's `1/` field. Sneak + scroll then changes the denominator. For placement adjustments, Ctrl + middle-click cycles Move, Rotate and Scale. Alt + scroll selects a handle, Ctrl + scroll adjusts it and sneaking gives smaller steps.
+
 - **Shapes & Borders**: Choose from `rectangle`, `ellipse`, `arch`, `diamond`, `octagon`, `ring` (e.g. `ring=45`), curved `arc` (e.g. `arc=120` or `arc=-120`), closed `cylinder`, or hand-drawn polygons (up to 32 points). Configure borders with `auto`, `off`, `outline`, or `ember`.
 - **Undo**: `/ipr undo` reverts your latest custom portal change (including deletion), storing up to 12 steps per player per server session.
 
@@ -38,7 +47,15 @@ Sneak + right-click to cycle presets, then right-click to execute: inspect a por
 
 #### Portal Anchor & Launcher (`/ipr anchor`, `/ipr launcher`)
 - **Portal Anchor**: Place free-standing or surface-mounted openings to another dimension or the current world with a live clearance preview and configuration panel.
-- **Portal Launcher**: Fire two shots (including through existing portals) to link openings across walls, floors, ceilings, or open air with a live placement preview, animated vortex reveal, and glowing border. Scroll for height, sneak + scroll for width, and sneak + right-click to clear.
+- **Portal Launcher** fires on right-click. Aim at two locations to link them, including through existing portals. The preview shows the landing site on walls, floors, ceilings or in open air. Each opening forms with a swirling effect and a glowing border. Left-click or sneak + right-click to clear.
+
+With the launcher equipped, scrolling switches hotbar slots. Hold either **Alt** key to change launcher settings. The first shot locks the size until you finish or clear the pair. You can still adjust range.
+
+| Launcher controls | Change per wheel step |
+| --- | --- |
+| Alt + scroll | Height by 1 block, from 3 to 12 |
+| Alt + sneak (default Shift) + scroll | Width by 2 blocks, odd sizes from 3 to 15 |
+| Alt + Ctrl + scroll | Range by 8 blocks, from 8 to the server limit |
 
 ### Interacting Through Portals
 
@@ -51,6 +68,11 @@ Sneak + right-click to cycle presets, then right-click to execute: inspect a por
 | GregTech | LV Macerator, Compressor, Electric Furnace, Alloy Smelter, Bending Machine, Extractor, Lathe, Wiremill, and Centrifuge (standard ModularUI 2 recipe machines without covers or private access). |
 | Ender IO | SAG Mill and Alloy Smelter, including redstone controls, side configuration, and smelting mode. |
 | Applied Energistics 2 | Inscriber, Advanced Inscriber, Vibration Chamber, Crystal Growth Chamber, Sky Chest, Matter Condenser, Molecular Assembler, ME Quantum Link Chamber, and Spatial IO Port. ME terminals and cable parts require a locally loaded chunk. |
+
+#### Conduit interfaces and waystones
+
+- **Ender IO 2.10.55–2.10.56 with EnderCore 0.5.15**. Right-click the external connector through the portal to configure that side. To choose a side, sneak and left-click the bundle with a compatible wrench. A single external connection opens directly. Settings and filter edits apply to the selected side in the destination world.
+- **Waystones-X**. Right-click either half of the waystone. Name an unnamed stone first. The first click on a named stone activates it. Right-click again to select a destination, or sneak and right-click to open the list immediately. Keep the source in reach through the same portal path while choosing. Waystones-X handles destination rules, XP and cooldowns.
 
 Server-side validation checks reach, line of sight, loaded chunks, Forge events, PvP rules, and claims along the entire route. Disable remote actions globally via `useThroughPortals` or per portal in the editor.
 

@@ -28,6 +28,7 @@ import dev.immersiveportals.classic.api.PortalItemUse.Mode;
 import dev.immersiveportals.classic.api.PortalRegistry;
 import dev.immersiveportals.classic.api.PortalTool;
 import dev.immersiveportals.classic.client.ClientPortals;
+import dev.immersiveportals.classic.compat.EnderConduits;
 import dev.immersiveportals.classic.compat.Mods;
 import dev.immersiveportals.classic.compat.MultipartHits;
 import dev.immersiveportals.classic.compat.SGCraftPortals;
@@ -81,8 +82,9 @@ public record PortalRay(PortalFace face, Vec3D entrance, Vec3D start, Vec3D end,
     }
 
     public static int part(MovingObjectPosition hit) {
-        return hit.getClass() != MovingObjectPosition.class && !cut(hit) && Mods.multipart() ? MultipartHits.part(hit)
-            : hit.subHit;
+        if (hit.getClass() != MovingObjectPosition.class && !cut(hit) && Mods.multipart())
+            return MultipartHits.part(hit);
+        return hit.hitInfo != null && Mods.enderMenus() ? EnderConduits.part(hit) : hit.subHit;
     }
 
     /** Pick the same texture face for a cut and its interaction, including ties on diagonal surfaces. */
@@ -319,8 +321,11 @@ public record PortalRay(PortalFace face, Vec3D entrance, Vec3D start, Vec3D end,
         double distance = eye.distanceTo(entrance);
         if (distance <= EPSILON) return true;
         var approach = entrance.addScaled(eye.sub(entrance), EPSILON / distance);
-        if (player.worldObj.rayTraceBlocks(vector(eye), vector(approach), liquids) != null
-            || insideSolid(player.worldObj, eye)) return false;
+        var world = player.worldObj;
+        var obstacle = !world.isRemote && Mods.enderMenus()
+            ? EnderConduits.trace(player, () -> world.rayTraceBlocks(vector(eye), vector(approach), liquids))
+            : world.rayTraceBlocks(vector(eye), vector(approach), liquids);
+        if (obstacle != null || insideSolid(world, eye)) return false;
         return nearest(
             player,
             candidates(player.worldObj, player, eye, approach),
@@ -356,6 +361,11 @@ public record PortalRay(PortalFace face, Vec3D entrance, Vec3D start, Vec3D end,
 
     public MovingObjectPosition traceBlocks(World world, boolean liquids) {
         return traceBlocks(world, liquids, true);
+    }
+
+    public MovingObjectPosition traceBlocks(World world, boolean liquids, EntityPlayer player) {
+        return Mods.enderMenus() ? EnderConduits.trace(player, () -> traceBlocks(world, liquids))
+            : traceBlocks(world, liquids);
     }
 
     public MovingObjectPosition traceBlocks(World world, boolean liquids, boolean atExit) {

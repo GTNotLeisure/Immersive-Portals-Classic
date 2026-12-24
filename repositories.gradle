@@ -2,6 +2,10 @@
 repositories {
     mavenLocal()
     maven {
+        url = uri("https://maven.angelic.industries/releases")
+        content { includeGroup("net.blay09.mods.waystones") }
+    }
+    maven {
         url = uri("https://jitpack.io")
     }
 }

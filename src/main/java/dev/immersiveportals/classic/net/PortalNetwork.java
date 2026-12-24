@@ -16,6 +16,8 @@ import cpw.mods.fml.relauncher.Side;
 import dev.immersiveportals.classic.ImmersivePortals;
 import dev.immersiveportals.classic.api.remote.RemoteCalls;
 import dev.immersiveportals.classic.compat.MachineMenus;
+import dev.immersiveportals.classic.compat.Mods;
+import dev.immersiveportals.classic.compat.WaystoneMenu;
 import dev.immersiveportals.classic.editor.EditorAccess;
 import dev.immersiveportals.classic.editor.EditorMessage;
 import dev.immersiveportals.classic.frameless.DoorEffect;
@@ -106,6 +108,7 @@ public class PortalNetwork {
         channel.registerMessage(EntityMenuMessage.Handler.class, EntityMenuMessage.class, 30, Side.CLIENT);
         RemoteCalls.register(EditorAccess.class);
         RemoteCalls.register(PortalSigns.class);
+        if (Mods.waystones()) RemoteCalls.register(WaystoneMenu.class);
         RemoteCalls.register(PortalStreaming.class);
         MachineMenus.register();
         PortalNeighbors.register();

@@ -268,7 +268,7 @@ public class PortalMenuTravel {
             if (!PortalInteraction.loaded(player.getServerForPlayer(), eye, hit)
                 || !PortalInteraction.loaded(world, ray)
                 || !ray.clearEntrance(player, eye, false)) return null;
-            var block = ray.traceBlocks(world, false);
+            var block = ray.traceBlocks(world, false, player);
             if (actor != null) {
                 opening = ray.pick(player, PortalRay.candidates(world, player, start, center), block);
                 if (opening == null || opening.entityHit != actor) return null;

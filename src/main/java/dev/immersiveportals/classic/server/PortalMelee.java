@@ -250,7 +250,7 @@ public class PortalMelee {
             ray.entities(),
             ray.parent());
         if (!PortalInteraction.loaded(world, current)) return false;
-        var block = current.traceBlocks(world, false);
+        var block = current.traceBlocks(world, false, player);
         var hit = current.pick(player, PortalRay.candidates(world, player, current.start(), end), block);
         return hit != null && hit.entityHit == mob
             && current.next(player, registry.nearby(ray.dimension(), ray.start(), 16), hit) == null;

@@ -197,32 +197,36 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
         if (!wallShape(portal) || !axialWall(normal)) return null;
         double half = entity.width * 0.5;
         double gap = portal.signedDistance(to) - half;
-        if (gap > WALL_EPSILON || gap < -Math.min(SURFACE_GAP, half)
-            || gap < -WALL_EPSILON && !entity.isCollidedHorizontally) return null;
-        double inset = gap < -WALL_EPSILON ? gap : 0;
+        if (gap > PortalSnapshot.WALL_INSET + WALL_EPSILON || gap < -Math.min(.5, half)) return null;
+        double inset = Math.abs(gap) > WALL_EPSILON ? gap : 0;
         double middle = entity.height * 0.5 - entity.yOffset - entity.getEyeHeight();
         var start = from.add(0, middle, 0)
             .addScaled(normal, -half - inset);
         var end = to.add(0, middle, 0)
             .addScaled(normal, -half - gap);
-        var support = inset == 0 ? end : end.addScaled(normal, inset);
         double before = portal.signedDistance(from) - half - inset;
         if (before <= WALL_EPSILON) {
-            // Slide from the rim into a backed opening without repeated triggers while standing against the wall.
-            if (!(portal.shape() instanceof FramelessShape) || Math.abs(before) > WALL_EPSILON
-                || !portal.projectsInside(end)
+            if (Math.abs(before) > WALL_EPSILON || !portal.projectsInside(end)
                 || !fits(entity, portal, end, normal, false)
                 || portal.projectsInside(start) && fits(entity, portal, start, normal, false)
-                || !backed(entity, entity.worldObj, support, normal)) return null;
+                || !wallContact(entity, portal, end, normal, inset)) return null;
             return new PortalContact(1, end, true, end);
         }
         double fraction = portal.crossingFraction(start, end, WALL_EPSILON);
         if (!Double.isFinite(fraction) || !fits(entity, portal, end, normal, false)
-            || !backed(entity, entity.worldObj, support, normal)) return null;
+            || !wallContact(entity, portal, end, normal, inset)) return null;
         var hit = start.lerp(end, fraction);
         if (!portal.normalAt(hit)
             .approxEquals(normal, WALL_EPSILON)) return null;
         return new PortalContact(fraction, end, true, hit);
+    }
+
+    /*
+     * The server receives a player's already shortened step. Its own horizontal collision flag can stay false.
+     */
+    private static boolean wallContact(Entity entity, PortalSnapshot portal, Vec3D end, Vec3D normal, double gap) {
+        var support = gap == 0 ? end : end.addScaled(normal, gap);
+        return backed(entity, entity.worldObj, support, normal, 2 * WALL_EPSILON, gap > 0 ? portal.plane() : null);
     }
 
     /**
@@ -563,6 +567,10 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
     }
 
     private static boolean backed(Entity entity, World world, Vec3D point, Vec3D normal, double depth) {
+        return backed(entity, world, point, normal, depth, null);
+    }
+
+    private static boolean backed(Entity entity, World world, Vec3D point, Vec3D normal, double depth, Plane3D lip) {
         if (entity.width <= WALL_EPSILON * 2 || entity.height <= WALL_EPSILON * 2
             || entity.width > 32
             || entity.height > 64) return false;
@@ -589,7 +597,9 @@ public record PortalContact(double fraction, Vec3D anchor, boolean boundary, Vec
                     var block = world.getBlock(i, j, k);
                     if (block == Blocks.air) continue;
                     if (!PortalCollision.addBlockBoxes(block, world, i, j, k, slice, collisions, entity)) return false;
-                    if (!collisions.isEmpty()) return true;
+                    if (lip == null && !collisions.isEmpty()) return true;
+                    for (var obstacle : collisions) if (PortalSweep.inset(obstacle, lip)) return true;
+                    collisions.clear();
                 }
             }
         }

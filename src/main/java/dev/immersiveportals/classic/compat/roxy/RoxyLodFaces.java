@@ -19,7 +19,7 @@ public class RoxyLodFaces {
     private RoxyLodFaces() {}
 
     public static long[] build(long[] cells, int level, boolean sky, State[] blocks) {
-        if (cells.length != 32768 || level < 2 || level > 4) throw new IllegalArgumentException("Invalid Voxy LOD");
+        if (cells.length != 32768 || level < 0 || level > 4) throw new IllegalArgumentException("Invalid Voxy LOD");
         var result = SCRATCH.get();
         try {
             result.collect(cells, level, sky, blocks);
@@ -58,7 +58,12 @@ public class RoxyLodFaces {
                             continue;
                         long light = Math.max(cell >>> 60, adjacent >>> 60) << 60;
                         light |= Math.max((cell >>> 56) & 15, (adjacent >>> 56) & 15) << 56;
-                        plane[u | v << 5] = (cell & MATERIAL & ((1L << 56) - 1)) | light;
+                        long material = (cell & MATERIAL & ((1L << 56) - 1)) | light;
+                        if (level == 0) {
+                            append(material | index | (long) face << 15);
+                            continue;
+                        }
+                        plane[u | v << 5] = material;
                         visible = true;
                     }
                 }
@@ -73,28 +78,34 @@ public class RoxyLodFaces {
         return layer | u << 5 | v << 10;
     }
 
-    /**
-     * At level two, keep faces inside each 16-block section so streamed heights can replace them independently.
+    private void append(long face) {
+        if (size == output.length) output = Arrays.copyOf(output, size * 2);
+        output[size++] = face;
+    }
+
+    /*
+     * Keep each fine face inside one 16-block section so streamed terrain can replace it independently.
      */
     private void merge(int face, int layer, int rows, int level) {
+        int boundary = level <= 2 ? (16 >> level) - 1 : 31;
         for (int v = 0; v < rows; v++) {
+            int bottom = level <= 2 ? (v | boundary) + 1 : Math.min(rows, v + 16);
             for (int u = 0; u < 32; u++) {
                 int start = u | v << 5;
                 long material = plane[start];
                 if (material == 0) continue;
                 int width = 1;
-                int limit = level == 2 ? (u | 3) + 1 : 32;
+                int limit = (u | boundary) + 1;
                 while (u + width < limit && plane[start + width] == material) width++;
                 int height = 1;
-                int bottom = level == 2 ? (v | 3) + 1 : Math.min(rows, v + 16);
                 while (v + height < bottom && matches(plane, start + height * 32, width, material)) height++;
                 for (int row = start; row < start + height * 32; row += 32) Arrays.fill(plane, row, row + width, 0);
-                if (size == output.length) output = Arrays.copyOf(output, size * 2);
                 // Voxy reserves the high 37 bits for block, biome and light. The low 27 encode this rectangle.
-                output[size++] = material | index(face, layer, u, v)
-                    | (long) face << 15
-                    | (long) (width - 1) << 18
-                    | (long) (height - 1) << 23;
+                append(
+                    material | index(face, layer, u, v)
+                        | (long) face << 15
+                        | (long) (width - 1) << 18
+                        | (long) (height - 1) << 23);
                 u += width - 1;
             }
         }

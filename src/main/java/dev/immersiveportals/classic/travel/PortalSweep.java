@@ -16,6 +16,7 @@ import dev.immersiveportals.classic.api.PortalStructure.Cell;
 import dev.immersiveportals.classic.core.math.Plane3D;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.core.portal.PortalFlags;
+import dev.immersiveportals.classic.core.portal.PortalSnapshot;
 
 public class PortalSweep {
 
@@ -137,7 +138,30 @@ public class PortalSweep {
 
     /** Test the actual overlap against the exit half-space. Clipping a tilted solid to an AABB fills empty corners. */
     public static boolean blocks(AxisAlignedBB body, AxisAlignedBB box, Plane3D plane) {
-        return frontDepth(body, box, plane) > 1e-9;
+        return frontDepth(body, box, plane) > 1e-9 && !inset(box, plane);
+    }
+
+    /*
+     * Only a backing that straddles the opening can leave a thin lip. Keep attachments entirely in front.
+     */
+    protected static boolean inset(AxisAlignedBB box, Plane3D plane) {
+        if (plane == null || !PortalContact.axialWall(plane.normal())) return false;
+        boolean x = Math.abs(
+            plane.normal()
+                .x())
+            > .5;
+        double low = x ? box.minX : box.minZ;
+        double high = x ? box.maxX : box.maxZ;
+        double at = x ? plane.point()
+            .x()
+            : plane.point()
+                .z();
+        if (at <= low || at >= high) return false;
+        return ((x ? plane.normal()
+            .x()
+            : plane.normal()
+                .z())
+            > 0 ? high - at : at - low) <= PortalSnapshot.WALL_INSET + 1e-9;
     }
 
     public static double frontDepth(AxisAlignedBB body, AxisAlignedBB box, Plane3D plane) {
@@ -161,7 +185,7 @@ public class PortalSweep {
         double by = ((y > 0 ? box.maxY : box.minY) - point.y()) * y;
         double bz = ((z > 0 ? box.maxZ : box.minZ) - point.z()) * z;
         double front = bx + by + bz;
-        if (front <= 1e-9) return null;
+        if (front <= 1e-9 || inset(box, exitPlane)) return null;
         if (front >= Math.abs(x) * (box.maxX - box.minX) + Math.abs(y) * (box.maxY - box.minY)
             + Math.abs(z) * (box.maxZ - box.minZ)) return hit;
         double ax = ((x > 0 ? body.maxX : body.minX) - point.x()) * x;

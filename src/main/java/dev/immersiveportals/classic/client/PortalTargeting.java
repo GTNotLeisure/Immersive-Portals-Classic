@@ -30,6 +30,7 @@ import dev.immersiveportals.classic.api.client.RenderViews;
 import dev.immersiveportals.classic.client.render.PortalRenderAccess;
 import dev.immersiveportals.classic.client.render.PortalRenderState;
 import dev.immersiveportals.classic.client.render.PortalTessellatorState;
+import dev.immersiveportals.classic.compat.ConduitMenu;
 import dev.immersiveportals.classic.compat.MachineMenus;
 import dev.immersiveportals.classic.compat.Mods;
 import dev.immersiveportals.classic.compat.PortalWaila;
@@ -601,6 +602,15 @@ public class PortalTargeting {
             return;
         }
         if (action == Action.MINE && mining != null && sentTick == player.ticksExisted) return;
+        if ((action == Action.ATTACK || action == Action.MINE && mining == null) && aim.y() >= 0
+            && player.isSneaking()
+            && Mods.enderMenus()
+            && ConduitMenu.tool(
+                player,
+                target.blocks()
+                    .getBlock(aim.x(), aim.y(), aim.z()))) {
+            PortalTileView.request(player, selection, aim, context(target));
+        }
         if (action == Action.USE) {
             var context = aim.y() < 0 ? null : context(target);
             PortalMenuView.request(player, target.live() ? selection : null, aim, context);

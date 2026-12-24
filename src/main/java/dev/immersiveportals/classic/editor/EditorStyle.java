@@ -5,7 +5,10 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
+import net.minecraft.client.settings.GameSettings;
 import net.minecraft.util.StatCollector;
+
+import org.lwjgl.input.Keyboard;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -55,8 +58,27 @@ public class EditorStyle extends Gui {
 
     public static String text(String key, Object... args) {
         String full = "ipclassic." + key;
-        return args.length == 0 ? StatCollector.translateToLocal(full)
-            : StatCollector.translateToLocalFormatted(full, args);
+        if (args.length != 0) return StatCollector.translateToLocalFormatted(full, args);
+        String label = StatCollector.translateToLocal(full);
+        if (label.indexOf('{') < 0) return label;
+        var settings = Minecraft.getMinecraft().gameSettings;
+        label = bind(label, "{use}", settings.keyBindUseItem.getKeyCode());
+        label = bind(label, "{attack}", settings.keyBindAttack.getKeyCode());
+        label = bind(label, "{pick}", settings.keyBindPickBlock.getKeyCode());
+        return bind(label, "{sneak}", settings.keyBindSneak.getKeyCode());
+    }
+
+    private static String bind(String label, String token, int code) {
+        if (!label.contains(token)) return label;
+        String key = switch (code) {
+            case -100 -> StatCollector.translateToLocal("ipclassic.key.left");
+            case -99 -> StatCollector.translateToLocal("ipclassic.key.right");
+            case -98 -> StatCollector.translateToLocal("ipclassic.key.middle");
+            case Keyboard.KEY_LSHIFT -> "Shift";
+            case Keyboard.KEY_NONE -> StatCollector.translateToLocal("ipclassic.key.unbound");
+            default -> GameSettings.getKeyDisplayString(code);
+        };
+        return label.replace(token, key);
     }
 
     /**
