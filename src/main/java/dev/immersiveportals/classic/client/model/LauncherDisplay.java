@@ -120,6 +120,7 @@ public class LauncherDisplay {
     }
 
     private void display(DoorSettings size, boolean shadows) {
+        GL11.glPushMatrix();
         GL11.glPushAttrib(
             GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT
                 | GL11.GL_COLOR_BUFFER_BIT
@@ -142,6 +143,7 @@ public class LauncherDisplay {
             if (shadows) return;
 
             GL11.glDepthMask(false);
+            GL11.glTranslated(-0.02 / 16, 0, 0);
             GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
             GL11.glPolygonOffset(0, -1);
             textures.bindTexture(DIGITS);
@@ -151,6 +153,7 @@ public class LauncherDisplay {
             GL11.glEnd();
         } finally {
             GL11.glPopAttrib();
+            GL11.glPopMatrix();
         }
     }
 
