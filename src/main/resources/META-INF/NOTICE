@@ -1,0 +1,17 @@
+Immersive Portals Reforged
+Copyright 2026 nightsult
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Inspired by "Immersive Portals" (https://github.com/iPortalTeam/ImmersivePortalsMod) by qouteall,
+also licensed under the Apache License, Version 2.0. No code from that project is included.
+
+Immersive Portals Classic adapts the core algorithms for Minecraft Forge 1.7.10, 2026-12-20.
+
+The portal_wand and command_stick item models and textures come from
+Immersive Portals for NeoForge v6.0.7 by iPortalTeam (qouteall, Nick1st and contributors).
+https://github.com/iPortalTeam/ImmersivePortalsModForNeo/tree/v6.0.7
+Licensed under the Apache License, Version 2.0 (see META-INF/LICENSE).
+Classic retains both PNG files unchanged and adapts the model parent and
+texture paths for GTNHLib and Minecraft 1.7.10. The local handheld parent,
+renderer and command stick behavior were written for Classic.

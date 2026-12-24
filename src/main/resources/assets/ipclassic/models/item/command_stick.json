@@ -1,0 +1,7 @@
+{
+  "parent": "ipclassic:item/handheld",
+  "textures": {
+    "layer0": "ipclassic:items/command_stick"
+  },
+  "credit": "Adapted from iPortalTeam Immersive Portals for NeoForge v6.0.7 (Apache-2.0) for GTNHLib. See META-INF/NOTICE."
+}

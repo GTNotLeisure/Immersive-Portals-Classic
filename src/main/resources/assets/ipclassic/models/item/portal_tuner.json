@@ -1,0 +1,6 @@
+{
+  "parent": "ipclassic:item/handheld",
+  "textures": {
+    "layer0": "ipclassic:items/portal_tuner"
+  }
+}

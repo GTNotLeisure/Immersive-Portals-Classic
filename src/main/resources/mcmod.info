@@ -1,0 +1,21 @@
+{
+  "modListVersion": 2,
+  "modList": [
+    {
+      "modid": "${modId}",
+      "name": "${modName}",
+      "description": "See through, edit, and traverse linked portals.",
+      "version": "${modVersion}",
+      "mcversion": "${minecraftVersion}",
+      "url": "",
+      "updateUrl": "",
+      "authorList": [
+        "HFstudio"
+      ],
+      "credits": "Adapted from Immersive Portals Reforged by nightsult",
+      "logoFile": "",
+      "screenshots": [],
+      "parent": ""
+    }
+  ]
+}
