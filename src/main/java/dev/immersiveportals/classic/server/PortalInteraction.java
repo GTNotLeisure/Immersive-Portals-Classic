@@ -86,6 +86,7 @@ public class PortalInteraction {
     public static void forget(EntityPlayerMP player) {
         LAST_ACTION.remove(player);
     }
+
     private static final ThreadLocal<Target> INSPECTING = new ThreadLocal<>();
     private static final ThreadLocal<Hand> USING = new ThreadLocal<>();
     private static final ThreadLocal<Placement> PLACING = new ThreadLocal<>();

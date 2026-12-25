@@ -500,8 +500,8 @@ public class PortalBoundaries {
             world.notifyBlockOfNeighborChange(x, y, z, Blocks.rail);
         } else if (block == Blocks.water || block == Blocks.lava) {
             world.notifyBlockOfNeighborChange(x, y, z, block);
-        } else if (block == Blocks.flowing_water || block == Blocks.flowing_lava
-            || block instanceof BlockFluidClassic) {
+        } else
+            if (block == Blocks.flowing_water || block == Blocks.flowing_lava || block instanceof BlockFluidClassic) {
                 world.scheduleBlockUpdate(x, y, z, block, block.tickRate(world));
             }
     }
