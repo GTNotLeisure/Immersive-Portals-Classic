@@ -2,6 +2,7 @@ package dev.immersiveportals.classic.compat;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.WorldServer;
@@ -159,7 +160,10 @@ public class PortalTileFactory extends AbstractUIFactory<PosGuiData> implements 
             var address = link.address;
             if (!ipclassic$current(player) || !address.matches(world, link.tile)) return false;
             return world.isRemote || player instanceof EntityPlayerMP server && world instanceof WorldServer destination
-                && Protection.allowEdit(server, destination, address.x(), address.y(), address.z());
+                && Protection.allowUse(server, destination, address.x(), address.y(), address.z())
+                && Protection.allowEdit(server, destination, address.x(), address.y(), address.z())
+                && Protection.allowItem(server, destination, address.x(), address.z())
+                && (!(link.tile instanceof IInventory inv) || inv.isUseableByPlayer(server));
         }
 
         @Override

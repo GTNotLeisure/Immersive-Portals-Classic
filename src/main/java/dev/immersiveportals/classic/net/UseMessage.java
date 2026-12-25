@@ -7,6 +7,7 @@ import net.minecraft.util.MovingObjectPosition;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import cpw.mods.fml.relauncher.Side;
 import dev.immersiveportals.classic.portal.PortalRay;
 import dev.immersiveportals.classic.server.PortalInteraction;
 import io.netty.buffer.ByteBuf;
@@ -120,11 +121,15 @@ public class UseMessage implements IMessage {
 
         @Override
         public IMessage onMessage(UseMessage message, MessageContext context) {
-            if (message.action == null) return null;
-            var player = context.getServerHandler().playerEntity;
-            PortalNetwork.enqueue(
-                player,
-                () -> PortalInteraction.perform(player, message.face, message.action, message.aim, message.request));
+            if (context.side != Side.SERVER || message.action == null) return null;
+            var handler = context.getServerHandler();
+            var player = handler == null ? null : handler.playerEntity;
+            if (player != null) {
+                PortalNetwork.enqueue(
+                    player,
+                    () -> PortalInteraction
+                        .perform(player, message.face, message.action, message.aim, message.request));
+            }
             return null;
         }
     }

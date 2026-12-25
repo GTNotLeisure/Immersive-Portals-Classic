@@ -78,6 +78,14 @@ public class PortalInteraction {
     private static final WeakHashMap<EntityPlayerMP, Integer> LAST_ACTION = new WeakHashMap<>();
     private static final ThreadLocal<Target> CURRENT = new ThreadLocal<>();
     private static final ThreadLocal<Projection> PROJECTED = new ThreadLocal<>();
+
+    public static void clear() {
+        LAST_ACTION.clear();
+    }
+
+    public static void forget(EntityPlayerMP player) {
+        LAST_ACTION.remove(player);
+    }
     private static final ThreadLocal<Target> INSPECTING = new ThreadLocal<>();
     private static final ThreadLocal<Hand> USING = new ThreadLocal<>();
     private static final ThreadLocal<Placement> PLACING = new ThreadLocal<>();

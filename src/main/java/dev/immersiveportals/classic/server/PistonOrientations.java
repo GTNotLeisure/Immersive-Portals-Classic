@@ -5,10 +5,9 @@ import java.util.Map;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockAnvil;
+import net.minecraft.block.BlockDirectional;
 import net.minecraft.block.BlockDoor;
-import net.minecraft.block.BlockFenceGate;
 import net.minecraft.block.BlockHugeMushroom;
-import net.minecraft.block.BlockPumpkin;
 import net.minecraft.block.BlockRotatedPillar;
 import net.minecraft.block.BlockSlab;
 import net.minecraft.block.BlockStairs;
@@ -94,9 +93,7 @@ public class PistonOrientations {
                 .ordinal() - 2;
             return ((meta & ~3) | turned) ^ (rotation.up() == ForgeDirection.DOWN ? 8 : 0);
         }
-        if (block instanceof BlockPumpkin || block instanceof BlockFenceGate
-            || block instanceof BlockAnvil
-            || block instanceof BlockDoor) {
+        if (block instanceof BlockDirectional || block instanceof BlockAnvil || block instanceof BlockDoor) {
             if (rotation.up() != ForgeDirection.UP) return -1;
             if (block instanceof BlockDoor && (meta & 8) != 0) return meta;
             return (meta & ~3) | index(HORIZONTAL, rotation.apply(HORIZONTAL[meta & 3]));

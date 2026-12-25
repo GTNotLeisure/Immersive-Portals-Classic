@@ -1,7 +1,7 @@
 package dev.immersiveportals.classic.compat;
 
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.inventory.IInventory;
 import net.minecraft.tileentity.TileEntityBrewingStand;
@@ -12,6 +12,8 @@ import appeng.api.config.SecurityPermissions;
 import appeng.api.networking.IGridHost;
 import appeng.api.networking.energy.IAEPowerStorage;
 import appeng.api.networking.security.ISecurityGrid;
+import cofh.api.energy.IEnergyProvider;
+import cofh.api.energy.IEnergyReceiver;
 import cpw.mods.fml.common.Optional;
 import crazypants.enderio.machine.AbstractPoweredTaskEntity;
 import dev.immersiveportals.classic.ImmersivePortals;
@@ -20,10 +22,11 @@ import dev.immersiveportals.classic.net.InspectReply.Status;
 import dev.immersiveportals.classic.server.PortalContainerSession;
 import dev.immersiveportals.classic.server.PortalInteraction.Target;
 import gregtech.api.metatileentity.BaseMetaTileEntity;
+import ic2.api.tile.IEnergyStorage;
 
 public class MachineInspection {
 
-    private static final Set<Class<?>> WARNED = new HashSet<>();
+    private static final Set<Class<?>> WARNED = ConcurrentHashMap.newKeySet();
 
     private MachineInspection() {}
 
@@ -51,7 +54,15 @@ public class MachineInspection {
                 var status = Ender.read(target);
                 if (status != null) return status;
             }
-            return Mods.aeSupported() ? Me.read(target) : null;
+            if (Mods.aeSupported()) {
+                var status = Me.read(target);
+                if (status != null) return status;
+            }
+            if (Mods.IndustrialCraft.isModLoaded()) {
+                var status = Ic2.read(target);
+                if (status != null) return status;
+            }
+            return Mods.CoFHCore.isModLoaded() ? Cofh.read(target) : null;
         } catch (RuntimeException | LinkageError failure) {
             if (WARNED.add(tile.getClass())) {
                 ImmersivePortals.LOG.warn(
@@ -121,6 +132,46 @@ public class MachineInspection {
             double capacity = storage.getAEMaxPower() * 1000;
             if (!(stored >= 0 && stored < Long.MAX_VALUE && capacity > 0 && capacity < Long.MAX_VALUE)) return null;
             return Status.of(Energy.AE, Math.round(stored), Math.round(capacity), -1);
+        }
+    }
+
+    private static boolean accessible(Target target) {
+        return !(target.tile() instanceof IInventory) || usable(target);
+    }
+
+    private static class Ic2 {
+
+        @Optional.Method(modid = Mods.Id.INDUSTRIAL_CRAFT)
+        private static Status read(Target target) {
+            if (!(target.tile() instanceof IEnergyStorage storage) || !accessible(target)) return null;
+            int capacity = storage.getCapacity();
+            int stored = storage.getStored();
+            if (capacity <= 0 || stored < 0) return null;
+            return Status.of(Energy.EU, stored, capacity, -1);
+        }
+    }
+
+    private static class Cofh {
+
+        @Optional.Method(modid = Mods.Id.COFH_CORE)
+        private static Status read(Target target) {
+            var tile = target.tile();
+            if (!(tile instanceof IEnergyReceiver) && !(tile instanceof IEnergyProvider) || !accessible(target))
+                return null;
+            var side = ForgeDirection.getOrientation(target.hit().sideHit);
+            int capacity = tile instanceof IEnergyReceiver receiver ? receiver.getMaxEnergyStored(side)
+                : ((IEnergyProvider) tile).getMaxEnergyStored(side);
+            int stored = tile instanceof IEnergyReceiver receiver ? receiver.getEnergyStored(side)
+                : ((IEnergyProvider) tile).getEnergyStored(side);
+            if (capacity <= 0) {
+                capacity = tile instanceof IEnergyReceiver receiver
+                    ? receiver.getMaxEnergyStored(ForgeDirection.UNKNOWN)
+                    : ((IEnergyProvider) tile).getMaxEnergyStored(ForgeDirection.UNKNOWN);
+                stored = tile instanceof IEnergyReceiver receiver ? receiver.getEnergyStored(ForgeDirection.UNKNOWN)
+                    : ((IEnergyProvider) tile).getEnergyStored(ForgeDirection.UNKNOWN);
+            }
+            if (capacity <= 0 || stored < 0) return null;
+            return Status.of(Energy.RF, stored, capacity, -1);
         }
     }
 }

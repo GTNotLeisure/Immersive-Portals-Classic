@@ -43,6 +43,7 @@ import dev.immersiveportals.classic.net.BlockEffectMessage;
 import dev.immersiveportals.classic.net.BlockEffectMessage.Effect;
 import dev.immersiveportals.classic.net.BlockEffectMessage.Kind;
 import dev.immersiveportals.classic.net.ColumnPos;
+import dev.immersiveportals.classic.net.InspectRequest;
 import dev.immersiveportals.classic.net.PortalNetwork;
 import dev.immersiveportals.classic.net.SceneEffectMessage;
 import dev.immersiveportals.classic.net.SceneEffectMessage.Emission;
@@ -60,6 +61,7 @@ public class PortalStreaming {
     public static final String CAMERA = "ipclassic:camera/source";
     private static final SceneTickets TICKETS = new SceneTickets();
     private final Map<UUID, Viewer> viewers = new HashMap<>();
+    private final Set<UUID> connected = new HashSet<>();
     private final List<Motion> motions = new ArrayList<>();
     private Map<Entity, Motion> moving = new IdentityHashMap<>(4);
     private Map<Entity, Motion> unsettled = new IdentityHashMap<>(4);
@@ -263,7 +265,7 @@ public class PortalStreaming {
 
     public void sound(WorldServer world, EntityPlayer excluded, String name, double x, double y, double z, float volume,
         float pitch) {
-        if (name == null || world.captureBlockSnapshots || world.restoringBlockSnapshots) return;
+        if (viewers.isEmpty() || name == null || world.captureBlockSnapshots || world.restoringBlockSnapshots) return;
         var column = new ColumnPos(
             world.provider.dimensionId,
             MathHelper.floor_double(x) >> 4,
@@ -293,6 +295,7 @@ public class PortalStreaming {
     }
 
     public void auxiliary(WorldServer world, EntityPlayer excluded, int event, int x, int y, int z, int data) {
+        if (viewers.isEmpty()) return;
         relay(
             world,
             excluded,
@@ -301,6 +304,7 @@ public class PortalStreaming {
 
     public void particles(WorldServer world, String name, double x, double y, double z, int count, double dx, double dy,
         double dz, double speed) {
+        if (viewers.isEmpty()) return;
         relay(
             world,
             null,
@@ -469,6 +473,9 @@ public class PortalStreaming {
         if (event.player instanceof EntityPlayerMP player) {
             EditorAccess.forget(player);
             PortalContainerSession.disconnect(player);
+            PortalInteraction.forget(player);
+            InspectRequest.forget(player);
+            PortalNetwork.forget(player);
             PortalPearls.invalidate(player);
         }
         DoorServer.logout(event.player.getUniqueID());
@@ -530,7 +537,7 @@ public class PortalStreaming {
         }
 
         int active = 0;
-        Set<UUID> connected = new HashSet<>();
+        connected.clear();
         var players = server.getConfigurationManager().playerEntityList;
         // The global generation budget can be one chunk. Rotate who gets the first chance to spend it.
         int count = players.size();
@@ -587,11 +594,17 @@ public class PortalStreaming {
         viewers.values()
             .forEach(Viewer::close);
         viewers.clear();
+        connected.clear();
         firstPlayer = 0;
         DoorServer.reset();
         TICKETS.clear();
         SectionData.releaseEncoder();
         SectionData.releaseDecoder();
+        PortalMining.clear();
+        PortalInteraction.clear();
+        PortalSigns.clear();
+        InspectRequest.clear();
+        EditorAccess.clear();
         PortalNetwork.reset();
         PortalStats.reset();
     }

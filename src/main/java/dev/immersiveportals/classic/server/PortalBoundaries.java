@@ -13,12 +13,12 @@ import java.util.UUID;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockRailBase;
 import net.minecraft.init.Blocks;
-import net.minecraft.util.LongHashMap;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.DimensionManager;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.BlockFluidClassic;
 
 import dev.immersiveportals.classic.api.PortalFace;
 import dev.immersiveportals.classic.api.PortalGroup;
@@ -32,11 +32,13 @@ import dev.immersiveportals.classic.core.portal.PortalFlags;
 import dev.immersiveportals.classic.core.portal.PortalSnapshot;
 import dev.immersiveportals.classic.server.PortalFluids.Step;
 import dev.immersiveportals.classic.travel.NetherPortals;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 public class PortalBoundaries {
 
     private static final int ACCESS = PortalFlags.VISIBLE | PortalFlags.TELEPORTABLE | PortalFlags.INTERACTABLE;
-    private static final Map<Integer, LongHashMap> COLUMNS = new HashMap<>();
+    private static final Int2ObjectOpenHashMap<Long2ObjectOpenHashMap<Column>> COLUMNS = new Int2ObjectOpenHashMap<>();
     private static final Map<UUID, List<Boundary>> INDEXED = new HashMap<>();
     private static final Map<Cell, State> WATCHED = new HashMap<>();
     private static final Set<Cell> CHANGED = new LinkedHashSet<>();
@@ -82,7 +84,7 @@ public class PortalBoundaries {
 
     private static Column column(int dimension, int cx, int cz) {
         var index = COLUMNS.get(dimension);
-        return index == null ? null : (Column) index.getValueByKey(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
+        return index == null ? null : index.get(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
     }
 
     public static boolean nearby(WorldServer world, int x, int y, int z) {
@@ -188,28 +190,33 @@ public class PortalBoundaries {
     private static void columns(Boundary edge, boolean add) {
         int dimension = edge.dimension();
         var bounds = edge.bounds();
-        var columns = COLUMNS.computeIfAbsent(dimension, key -> new LongHashMap());
+        var columns = COLUMNS.get(dimension);
+        if (columns == null) {
+            if (!add) return;
+            columns = new Long2ObjectOpenHashMap<>();
+            COLUMNS.put(dimension, columns);
+        }
         int minX = MathHelper.floor_double(bounds.minX()) >> 4, maxX = MathHelper.floor_double(bounds.maxX()) >> 4;
         int minZ = MathHelper.floor_double(bounds.minZ()) >> 4, maxZ = MathHelper.floor_double(bounds.maxZ()) >> 4;
         var world = DimensionManager.getWorld(dimension);
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 long key = ChunkCoordIntPair.chunkXZ2Int(x, z);
-                var column = (Column) columns.getValueByKey(key);
+                var column = columns.get(key);
                 if (!add) {
                     if (column != null && column.remove(edge) && column.isEmpty()) columns.remove(key);
                     continue;
                 }
                 if (column == null) {
                     column = new Column();
-                    columns.add(key, column);
+                    columns.put(key, column);
                 }
                 column.add(edge);
                 if (edge.scan() && world != null && Cell.loadedColumn(world, x, z) != null)
                     SCANS.add(new Strip(world, x, z, edge));
             }
         }
-        if (columns.getNumHashElements() == 0) COLUMNS.remove(dimension);
+        if (columns.isEmpty()) COLUMNS.remove(dimension);
     }
 
     private static class Strip {
@@ -268,13 +275,13 @@ public class PortalBoundaries {
         if (COLUMNS.isEmpty()) return;
         var index = COLUMNS.get(world.provider.dimensionId);
         if (index == null) return;
-        var column = (Column) index.getValueByKey(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
+        var column = index.get(ChunkCoordIntPair.chunkXZ2Int(cx, cz));
         if (column == null) {
             // A native neighbor notification can touch a column beyond the one containing the gate.
             if (!columnsChanged) {
                 for (int i = cx - 1; i <= cx + 1; i++) {
                     for (int k = cz - 1; k <= cz + 1; k++) {
-                        if (index.getValueByKey(ChunkCoordIntPair.chunkXZ2Int(i, k)) != null) {
+                        if (index.containsKey(ChunkCoordIntPair.chunkXZ2Int(i, k))) {
                             columnsChanged = true;
                             return;
                         }
@@ -393,6 +400,7 @@ public class PortalBoundaries {
         return block == Blocks.water || block == Blocks.flowing_water
             || block == Blocks.lava
             || block == Blocks.flowing_lava
+            || block instanceof BlockFluidClassic
             || block instanceof BlockRailBase;
     }
 
@@ -492,9 +500,10 @@ public class PortalBoundaries {
             world.notifyBlockOfNeighborChange(x, y, z, Blocks.rail);
         } else if (block == Blocks.water || block == Blocks.lava) {
             world.notifyBlockOfNeighborChange(x, y, z, block);
-        } else if (block == Blocks.flowing_water || block == Blocks.flowing_lava) {
-            world.scheduleBlockUpdate(x, y, z, block, block.tickRate(world));
-        }
+        } else if (block == Blocks.flowing_water || block == Blocks.flowing_lava
+            || block instanceof BlockFluidClassic) {
+                world.scheduleBlockUpdate(x, y, z, block, block.tickRate(world));
+            }
     }
 
     public static void clear() {

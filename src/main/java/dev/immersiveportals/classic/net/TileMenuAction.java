@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import cpw.mods.fml.relauncher.Side;
 import dev.immersiveportals.classic.server.PortalTileMenus;
 import io.netty.buffer.ByteBuf;
 
@@ -48,6 +49,9 @@ public class TileMenuAction implements IMessage {
 
     @Override
     public void fromBytes(ByteBuf in) {
+        window = 0;
+        payload = null;
+        text = "";
         if (in.readableBytes() < 7 || in.readableBytes() > 7 + MAX_PAYLOAD) return;
         window = in.readUnsignedByte();
         session = in.readInt();
@@ -62,12 +66,22 @@ public class TileMenuAction implements IMessage {
             in.readBytes(payload);
             return;
         }
-        if (in.readableBytes() > MAX_TEXT) {
+        int length = in.readableBytes();
+        if (length > MAX_TEXT) {
             window = 0;
             return;
         }
-        if (in.isReadable()) text = in.toString(StandardCharsets.US_ASCII);
-        in.skipBytes(in.readableBytes());
+        if (length > 0) {
+            int start = in.readerIndex();
+            for (int i = 0; i < length; i++) {
+                if ((in.getByte(start + i) & 0x80) != 0) {
+                    window = 0;
+                    return;
+                }
+            }
+            text = in.toString(StandardCharsets.US_ASCII);
+            in.skipBytes(length);
+        }
     }
 
     @Override
@@ -84,18 +98,21 @@ public class TileMenuAction implements IMessage {
 
         @Override
         public IMessage onMessage(TileMenuAction message, MessageContext context) {
-            if (message.window > 0 && message.window <= 100) {
-                var player = context.getServerHandler().playerEntity;
-                PortalNetwork.enqueue(
-                    player,
-                    () -> PortalTileMenus.configure(
+            if (context.side == Side.SERVER && message.window > 0 && message.window <= 100) {
+                var handler = context.getServerHandler();
+                var player = handler == null ? null : handler.playerEntity;
+                if (player != null) {
+                    PortalNetwork.enqueue(
                         player,
-                        message.window,
-                        message.session,
-                        message.key,
-                        message.value,
-                        message.text,
-                        message.payload));
+                        () -> PortalTileMenus.configure(
+                            player,
+                            message.window,
+                            message.session,
+                            message.key,
+                            message.value,
+                            message.text,
+                            message.payload));
+                }
             }
             return null;
         }

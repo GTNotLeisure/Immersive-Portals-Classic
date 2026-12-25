@@ -307,6 +307,7 @@ public class PortalInventories {
 
     private static class Rotated extends Destination<ISidedInventory> implements ISidedInventory {
 
+        private static final int[] EMPTY_SLOTS = new int[0];
         private final int face;
 
         private Rotated(ISidedInventory inventory, int face, BooleanSupplier check) {
@@ -316,17 +317,17 @@ public class PortalInventories {
 
         @Override
         public int[] getAccessibleSlotsFromSide(int side) {
-            return inventory.getAccessibleSlotsFromSide(face);
+            return closed ? EMPTY_SLOTS : inventory.getAccessibleSlotsFromSide(face);
         }
 
         @Override
         public boolean canInsertItem(int slot, ItemStack stack, int side) {
-            return inventory.canInsertItem(slot, stack, face);
+            return !closed && inventory.canInsertItem(slot, stack, face);
         }
 
         @Override
         public boolean canExtractItem(int slot, ItemStack stack, int side) {
-            return inventory.canExtractItem(slot, stack, face);
+            return !closed && inventory.canExtractItem(slot, stack, face);
         }
     }
 
@@ -334,7 +335,7 @@ public class PortalInventories {
 
         protected final T inventory;
         private final BooleanSupplier check;
-        private boolean closed;
+        protected boolean closed;
         private boolean cooled;
 
         private Destination(T inventory, BooleanSupplier check) {
@@ -354,17 +355,17 @@ public class PortalInventories {
 
         @Override
         public ItemStack decrStackSize(int slot, int count) {
-            return inventory.decrStackSize(slot, count);
+            return closed ? null : inventory.decrStackSize(slot, count);
         }
 
         @Override
         public ItemStack getStackInSlotOnClosing(int slot) {
-            return inventory.getStackInSlotOnClosing(slot);
+            return closed ? null : inventory.getStackInSlotOnClosing(slot);
         }
 
         @Override
         public void setInventorySlotContents(int slot, ItemStack stack) {
-            inventory.setInventorySlotContents(slot, stack);
+            if (!closed) inventory.setInventorySlotContents(slot, stack);
         }
 
         @Override
@@ -384,6 +385,7 @@ public class PortalInventories {
 
         @Override
         public void markDirty() {
+            if (closed) return;
             /*
              * The native insertion checks the concrete hopper class before its first markDirty call.
              */
@@ -397,17 +399,17 @@ public class PortalInventories {
 
         @Override
         public boolean isUseableByPlayer(EntityPlayer player) {
-            return inventory.isUseableByPlayer(player);
+            return !closed && inventory.isUseableByPlayer(player);
         }
 
         @Override
         public void openInventory() {
-            inventory.openInventory();
+            if (!closed) inventory.openInventory();
         }
 
         @Override
         public void closeInventory() {
-            inventory.closeInventory();
+            if (!closed) inventory.closeInventory();
         }
 
         @Override

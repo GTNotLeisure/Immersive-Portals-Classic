@@ -152,6 +152,12 @@ public class PortalNetwork {
         pending.forEach((player, requests) -> requests.process(player));
     }
 
+    public static void forget(EntityPlayerMP player) {
+        synchronized (QUEUE) {
+            QUEUE.remove(player);
+        }
+    }
+
     public static void reset() {
         synchronized (QUEUE) {
             QUEUE.clear();

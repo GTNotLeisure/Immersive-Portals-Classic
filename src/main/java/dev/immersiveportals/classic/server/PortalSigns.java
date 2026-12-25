@@ -165,6 +165,10 @@ public class PortalSigns {
         }
     }
 
+    public static void clear() {
+        EDITS.clear();
+    }
+
     public static WorldServer destination(WorldServer original, EntityPlayerMP player, C12PacketUpdateSign packet) {
         var active = WRITING.get();
         return active != null && active.player() == player && active.packet() == packet ? active.world() : original;

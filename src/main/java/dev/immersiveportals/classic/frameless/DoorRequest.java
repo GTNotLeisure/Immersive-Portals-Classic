@@ -5,6 +5,7 @@ import java.util.UUID;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import cpw.mods.fml.relauncher.Side;
 import dev.immersiveportals.classic.net.PortalNetwork;
 import io.netty.buffer.ByteBuf;
 
@@ -131,8 +132,10 @@ public class DoorRequest implements IMessage {
 
         @Override
         public IMessage onMessage(DoorRequest packet, MessageContext context) {
-            var player = context.getServerHandler().playerEntity;
-            if (packet.intent != null) PortalNetwork.enqueue(player, () -> DoorServer.handle(player, packet.intent));
+            if (context.side != Side.SERVER || packet.intent == null) return null;
+            var handler = context.getServerHandler();
+            var player = handler == null ? null : handler.playerEntity;
+            if (player != null) PortalNetwork.enqueue(player, () -> DoorServer.handle(player, packet.intent));
             return null;
         }
     }

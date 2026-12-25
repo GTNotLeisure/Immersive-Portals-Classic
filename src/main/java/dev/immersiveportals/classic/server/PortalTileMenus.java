@@ -433,7 +433,10 @@ public class PortalTileMenus {
             return tile != null && target != null
                 && target.player() == player
                 && target.tile() == tile
-                && Protection.allowEdit(player, target.world(), tile.xCoord, tile.yCoord, tile.zCoord);
+                && Protection.allowUse(player, target.world(), tile.xCoord, tile.yCoord, tile.zCoord)
+                && Protection.allowEdit(player, target.world(), tile.xCoord, tile.yCoord, tile.zCoord)
+                && Protection.allowItem(player, target.world(), tile.xCoord, tile.zCoord)
+                && (!(tile instanceof net.minecraft.inventory.IInventory inv) || inv.isUseableByPlayer(player));
         }
         if (player.openContainer != menu || remote.thread != Thread.currentThread()) return false;
         var tile = remote.owner.get();
@@ -524,7 +527,7 @@ public class PortalTileMenus {
 
     protected static int carryWidgets(Container menu) {
         if (!(menu instanceof NativeWidgets widgets) || ACTIVE.containsKey(menu)) return 0;
-        if (widgets.ipclassic$widgetSession() == 0) widgets.ipclassic$bindWidgets(++nextSession);
+        if (widgets.ipclassic$widgetSession() == 0) widgets.ipclassic$bindWidgets(allocateSession());
         return widgets.ipclassic$widgetSession();
     }
 
@@ -551,6 +554,7 @@ public class PortalTileMenus {
         var menu = player.openContainer;
         var remote = ACTIVE.get(menu);
         if (menu.windowId != window || session == 0
+            || remote != null && remote.thread != Thread.currentThread()
             || widgetSession(menu, remote) != session
             || !((remote == null ? menu : remote.adapter) instanceof Widgets receiver)) return;
         PortalContainerSession.dispatch(player, menu, () -> {

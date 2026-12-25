@@ -13,6 +13,7 @@ import net.minecraftforge.common.util.ForgeDirection;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import cpw.mods.fml.relauncher.Side;
 import dev.immersiveportals.classic.api.PortalGroup;
 import dev.immersiveportals.classic.api.PortalRegistry;
 import dev.immersiveportals.classic.compat.Protection;
@@ -322,9 +323,10 @@ public class EditorMessage implements IMessage {
 
         @Override
         public IMessage onMessage(EditorMessage message, MessageContext context) {
-            if (message.action == null) return null;
-            var player = context.getServerHandler().playerEntity;
-            PortalNetwork.enqueue(player, () -> message.apply(player));
+            if (context.side != Side.SERVER || message.action == null) return null;
+            var handler = context.getServerHandler();
+            var player = handler == null ? null : handler.playerEntity;
+            if (player != null) PortalNetwork.enqueue(player, () -> message.apply(player));
             return null;
         }
     }

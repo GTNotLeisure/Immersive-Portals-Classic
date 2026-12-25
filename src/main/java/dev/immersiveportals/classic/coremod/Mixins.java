@@ -26,6 +26,7 @@ public enum Mixins implements IMixins {
             "MixinPortalRedstone",
             "MixinPortalWire",
             "MixinPortalFluid",
+            "MixinPortalForgeFluid",
             "MixinPortalCurrent",
             "MixinPortalDispense",
             "MixinPortalDropper",

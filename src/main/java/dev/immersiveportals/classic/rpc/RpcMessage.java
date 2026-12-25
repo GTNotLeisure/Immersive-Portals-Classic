@@ -78,8 +78,10 @@ public abstract class RpcMessage implements IMessage {
             @Override
             public IMessage onMessage(ToServer message, MessageContext context) {
                 if (context.side == Side.SERVER && message.valid()) {
-                    var sender = context.getServerHandler().playerEntity;
-                    PortalNetwork.enqueue(sender, () -> message.dispatch(RemoteSide.SERVER, sender));
+                    var handler = context.getServerHandler();
+                    var sender = handler == null ? null : handler.playerEntity;
+                    if (sender != null)
+                        PortalNetwork.enqueue(sender, () -> message.dispatch(RemoteSide.SERVER, sender));
                 }
                 return null;
             }

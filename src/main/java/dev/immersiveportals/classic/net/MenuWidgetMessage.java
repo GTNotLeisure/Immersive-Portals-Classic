@@ -3,6 +3,7 @@ package dev.immersiveportals.classic.net;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import cpw.mods.fml.relauncher.Side;
 import dev.immersiveportals.classic.client.PortalTileView;
 import dev.immersiveportals.classic.server.PortalTileMenus;
 import io.netty.buffer.ByteBuf;
@@ -65,12 +66,15 @@ public abstract class MenuWidgetMessage implements IMessage {
             @Override
             public IMessage onMessage(ToServer request, MessageContext context) {
                 MenuWidgetMessage message = request;
-                if (message.payload != null) {
-                    var player = context.getServerHandler().playerEntity;
-                    PortalNetwork.enqueue(
-                        player,
-                        () -> PortalTileMenus
-                            .widget(player, message.window, message.session, message.widget, message.payload));
+                if (context.side == Side.SERVER && message.payload != null) {
+                    var handler = context.getServerHandler();
+                    var player = handler == null ? null : handler.playerEntity;
+                    if (player != null) {
+                        PortalNetwork.enqueue(
+                            player,
+                            () -> PortalTileMenus
+                                .widget(player, message.window, message.session, message.widget, message.payload));
+                    }
                 }
                 return null;
             }

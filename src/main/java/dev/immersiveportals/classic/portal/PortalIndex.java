@@ -19,6 +19,8 @@ import dev.immersiveportals.classic.core.plan.PortalSource;
 import dev.immersiveportals.classic.core.portal.GroupRole;
 import dev.immersiveportals.classic.core.portal.PortalFlags;
 import dev.immersiveportals.classic.core.portal.PortalSnapshot;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 public class PortalIndex implements PortalSource {
 
@@ -27,8 +29,8 @@ public class PortalIndex implements PortalSource {
     private final Map<UUID, List<PortalFace>> members = new HashMap<>();
     private final Map<UUID, PortalFace> attached = new HashMap<>();
     private final Map<String, DimensionFaces> dimensions = new HashMap<>();
-    private final Map<Integer, DimensionFaces> numbered = new HashMap<>();
-    private final Map<Integer, WeatherGrid> weather = new HashMap<>();
+    private final Int2ObjectOpenHashMap<DimensionFaces> numbered = new Int2ObjectOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<WeatherGrid> weather = new Int2ObjectOpenHashMap<>();
 
     public record WeatherFace(PortalGroup group, PortalSnapshot surface, boolean outlet) {}
 
@@ -46,7 +48,7 @@ public class PortalIndex implements PortalSource {
 
         private final List<WeatherFace> entries = new ArrayList<>();
         private final List<WeatherFace> view = Collections.unmodifiableList(entries);
-        private final Map<Long, List<WeatherFace>> buckets = new HashMap<>();
+        private final Long2ObjectOpenHashMap<List<WeatherFace>> buckets = new Long2ObjectOpenHashMap<>();
 
         private void update(WeatherFace entry, boolean add) {
             var box = entry.surface()
@@ -54,7 +56,8 @@ public class PortalIndex implements PortalSource {
             for (int x = region(box.minX()); x <= region(box.maxX()); x++) {
                 for (int z = region(box.minZ()); z <= region(box.maxZ()); z++) {
                     long key = LoadPlan.key(x, z);
-                    var bucket = new ArrayList<>(buckets.getOrDefault(key, List.of()));
+                    var existing = buckets.get(key);
+                    var bucket = new ArrayList<>(existing == null ? List.of() : existing);
                     if (add) bucket.add(entry);
                     else bucket.remove(entry);
                     if (bucket.isEmpty()) buckets.remove(key);
@@ -86,7 +89,11 @@ public class PortalIndex implements PortalSource {
         int dimension = Integer.parseInt(
             entry.surface()
                 .dimension());
-        var grid = weather.computeIfAbsent(dimension, ignored -> new WeatherGrid());
+        var grid = weather.get(dimension);
+        if (grid == null) {
+            grid = new WeatherGrid();
+            weather.put(dimension, grid);
+        }
         grid.entries.add(entry);
         grid.update(entry, true);
     }
@@ -104,7 +111,7 @@ public class PortalIndex implements PortalSource {
 
     private static class DimensionFaces {
 
-        private final Map<Long, List<PortalFace>> buckets = new HashMap<>();
+        private final Long2ObjectOpenHashMap<List<PortalFace>> buckets = new Long2ObjectOpenHashMap<>();
         private Box3D bounds;
         private double halfX;
         private double halfZ;
@@ -119,8 +126,13 @@ public class PortalIndex implements PortalSource {
             bounds = bounds == null ? box : bounds.union(box);
             halfX = Math.max(halfX, Math.max(center.x() - box.minX(), box.maxX() - center.x()) + 1e-7);
             halfZ = Math.max(halfZ, Math.max(center.z() - box.minZ(), box.maxZ() - center.z()) + 1e-7);
-            buckets.computeIfAbsent(cell(center), ignored -> new ArrayList<>())
-                .add(face);
+            long key = cell(center);
+            var bucket = buckets.get(key);
+            if (bucket == null) {
+                bucket = new ArrayList<>();
+                buckets.put(key, bucket);
+            }
+            bucket.add(face);
         }
 
         private boolean nearby(Vec3D point, double radius) {
@@ -153,7 +165,7 @@ public class PortalIndex implements PortalSource {
 
     private DimensionFaces dimension(String key) {
         var index = new DimensionFaces();
-        numbered.put(Integer.valueOf(key), index);
+        numbered.put(Integer.parseInt(key), index);
         return index;
     }
 
@@ -187,7 +199,7 @@ public class PortalIndex implements PortalSource {
             bucket.remove(face);
             if (bucket.isEmpty()) buckets.remove(key);
             if (buckets.isEmpty()) {
-                numbered.remove(Integer.valueOf(dimension));
+                numbered.remove(Integer.parseInt(dimension));
                 dimensions.remove(dimension);
             }
         }

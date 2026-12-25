@@ -9,6 +9,7 @@ import net.minecraft.server.MinecraftServer;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
+import cpw.mods.fml.relauncher.Side;
 import dev.immersiveportals.classic.compat.MachineInspection;
 import dev.immersiveportals.classic.compat.Protection;
 import dev.immersiveportals.classic.compat.WailaParts;
@@ -144,13 +145,22 @@ public class InspectRequest implements IMessage {
             PortalNetwork.send(reply, target.player());
     }
 
+    public static void forget(EntityPlayerMP player) {
+        LAST.remove(player);
+    }
+
+    public static void clear() {
+        LAST.clear();
+    }
+
     public static class Handler implements IMessageHandler<InspectRequest, IMessage> {
 
         @Override
         public IMessage onMessage(InspectRequest message, MessageContext context) {
-            if (message.face == null) return null;
-            var player = context.getServerHandler().playerEntity;
-            PortalNetwork.enqueue(player, () -> message.inspect(player));
+            if (context.side != Side.SERVER || message.face == null) return null;
+            var handler = context.getServerHandler();
+            var player = handler == null ? null : handler.playerEntity;
+            if (player != null) PortalNetwork.enqueue(player, () -> message.inspect(player));
             return null;
         }
     }

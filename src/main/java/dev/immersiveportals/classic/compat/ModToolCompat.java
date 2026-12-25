@@ -14,6 +14,7 @@ import com.jaquadro.minecraft.storagedrawers.item.ItemUpgradeLock;
 
 import appeng.api.implementations.items.IAEWrench;
 import appeng.api.implementations.items.IMemoryCard;
+import buildcraft.api.tools.IToolWrench;
 import cofh.api.item.IToolHammer;
 import cpw.mods.fml.common.Optional;
 import crazypants.enderio.api.tool.ITool;
@@ -60,6 +61,7 @@ public class ModToolCompat {
         if (Mods.StorageDrawers.isModLoaded() && isDrawerKey(item)) return true;
         if (Mods.IndustrialCraft.isModLoaded() && isIc2Tool(item)) return true;
         if (Mods.StructureLib.isModLoaded() && isStructureLibTool(item)) return true;
+        if (Mods.BuildCraftCore.isModLoaded() && isBuildCraftWrench(target, stack)) return true;
         if (Mods.CoFHCore.isModLoaded()) return isCofhHammer(target, stack);
         return Mods.ExtraUtilities.isVersion("1.2.12") && isBundledHammer(target, stack);
     }
@@ -118,6 +120,14 @@ public class ModToolCompat {
     @Optional.Method(modid = Mods.Id.STRUCTURE_LIB)
     private static boolean isStructureLibTool(Item item) {
         return item instanceof ItemConstructableTrigger || item instanceof ItemFrontRotationTool;
+    }
+
+    @Optional.Method(modid = Mods.Id.BUILD_CRAFT_CORE)
+    private static boolean isBuildCraftWrench(Target target, ItemStack stack) {
+        if (!(stack.getItem() instanceof IToolWrench wrench)) return false;
+        if (target == null) return true;
+        var hit = target.hit();
+        return wrench.canWrench(target.player(), hit.blockX, hit.blockY, hit.blockZ);
     }
 
     @Optional.Method(modid = Mods.Id.COFH_CORE)

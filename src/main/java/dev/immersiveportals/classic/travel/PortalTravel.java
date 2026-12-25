@@ -29,7 +29,6 @@ import net.minecraft.entity.projectile.EntityEgg;
 import net.minecraft.network.NetHandlerPlayServer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.AxisAlignedBB;
-import net.minecraft.util.LongHashMap;
 import net.minecraft.util.MathHelper;
 import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.WorldServer;
@@ -61,6 +60,9 @@ import dev.immersiveportals.classic.core.portal.Traversal;
 import dev.immersiveportals.classic.server.PortalDispense.Launch;
 import dev.immersiveportals.classic.server.PortalMenuTravel;
 import dev.immersiveportals.classic.server.PortalStreaming;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 public class PortalTravel {
 
@@ -84,9 +86,9 @@ public class PortalTravel {
     private static final PortalApproach APPROACH = new PortalApproach();
     private static int movementCount;
     private static final Attempts PROJECTILES = new Attempts();
-    private static final Map<Integer, LongHashMap> SURFACES = new HashMap<>();
-    private static final Map<Integer, LongHashMap> EXIT_VIEWS = new HashMap<>();
-    private static final Set<Integer> PICKUP_WORLDS = new HashSet<>();
+    private static final Int2ObjectOpenHashMap<Long2ObjectOpenHashMap<Surface>> SURFACES = new Int2ObjectOpenHashMap<>();
+    private static final Int2ObjectOpenHashMap<Long2ObjectOpenHashMap<Surface>> EXIT_VIEWS = new Int2ObjectOpenHashMap<>();
+    private static final IntOpenHashSet PICKUP_WORLDS = new IntOpenHashSet();
     private static Map<PortalGroup, Long> opened = new IdentityHashMap<>();
     private static PortalRegistry indexedRegistry;
     private static long indexedRevision = -1;
@@ -762,7 +764,8 @@ public class PortalTravel {
         opened = versions;
     }
 
-    private static void index(Map<Integer, LongHashMap> regions, PortalFace face, PortalFace back, double margin) {
+    private static void index(Int2ObjectOpenHashMap<Long2ObjectOpenHashMap<Surface>> regions, PortalFace face,
+        PortalFace back, double margin) {
         Box3D box = face.portal()
             .bounds()
             .inflate(margin);
@@ -771,12 +774,16 @@ public class PortalTravel {
         int dimension = Integer.parseInt(
             face.portal()
                 .dimension());
-        var columns = regions.computeIfAbsent(dimension, ignored -> new LongHashMap());
+        var columns = regions.get(dimension);
+        if (columns == null) {
+            columns = new Long2ObjectOpenHashMap<>();
+            regions.put(dimension, columns);
+        }
         for (int x = region(box.minX()); x <= region(box.maxX()); x++) {
             for (int z = region(box.minZ()); z <= region(box.maxZ()); z++) {
                 long key = LoadPlan.key(x, z);
-                var next = (Surface) columns.getValueByKey(key);
-                columns.add(key, new Surface(face, back, area, next));
+                var next = columns.get(key);
+                columns.put(key, new Surface(face, back, area, next));
             }
         }
     }
@@ -953,9 +960,10 @@ public class PortalTravel {
         return regionAt(SURFACES, world, x, z);
     }
 
-    private static Surface regionAt(Map<Integer, LongHashMap> regions, WorldServer world, int x, int z) {
+    private static Surface regionAt(Int2ObjectOpenHashMap<Long2ObjectOpenHashMap<Surface>> regions, WorldServer world,
+        int x, int z) {
         var columns = regions.get(world.provider.dimensionId);
-        return columns == null ? null : (Surface) columns.getValueByKey(LoadPlan.key(x, z));
+        return columns == null ? null : columns.get(LoadPlan.key(x, z));
     }
 
     private static Surface candidate(Surface first, AxisAlignedBB box) {

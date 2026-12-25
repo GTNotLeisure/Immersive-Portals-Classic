@@ -62,6 +62,11 @@ public class PortalMining {
     private static final ThreadLocal<Target> ADDITIONAL = new ThreadLocal<>();
     private static final ThreadLocal<Target> HARVEST_CHECK = new ThreadLocal<>();
 
+    public static void clear() {
+        ACTIVE.clear();
+        DELAY.clear();
+    }
+
     private static class Progress {
 
         private final Target anchor;

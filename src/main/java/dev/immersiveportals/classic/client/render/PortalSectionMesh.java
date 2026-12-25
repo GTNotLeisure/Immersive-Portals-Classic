@@ -281,7 +281,7 @@ public class PortalSectionMesh implements AutoCloseable {
                                 renderer.renderBlockByRenderType(block, bx, by, bz);
                                 if (TessellatorManager.getMainThreadTessellator() != tess)
                                     throw new IllegalStateException("Block renderer left an unbalanced direct capture");
-                            } else if (pass == 1 && type == 0 && nativeTerrain(block)) {
+                            } else if (pass == 1 && type == 0 && solidCube(block)) {
                                 /*
                                  * Cache rejection only after checking shader overrides.
                                  */
@@ -363,17 +363,15 @@ public class PortalSectionMesh implements AutoCloseable {
         return candidates;
     }
 
-    private static boolean nativeTerrain(Block block) {
-        return block == Blocks.netherrack && block.getClass() == BlockNetherrack.class
-            || block == Blocks.end_stone && block.getClass() == Block.class
-            || block == Blocks.stone && block.getClass() == BlockStone.class;
+    private static boolean solidCube(Block block) {
+        return block.isOpaqueCube() && block.renderAsNormalBlock() && block.getRenderBlockPass() == 0;
     }
 
     /**
-     * Skip enclosed native cubes only in the terrain pass. Cut surfaces are drawn separately.
+     * Skip enclosed solid full cubes only in the terrain pass. Cut surfaces are drawn separately.
      */
     private static boolean hiddenTerrain(RenderBlocks renderer, Block block, int x, int y, int z) {
-        if (renderer.renderAllFaces || !nativeTerrain(block)) return false;
+        if (renderer.renderAllFaces || !solidCube(block)) return false;
         var blocks = renderer.blockAccess;
         return !block.shouldSideBeRendered(blocks, x, y - 1, z, 0)
             && !block.shouldSideBeRendered(blocks, x, y + 1, z, 1)

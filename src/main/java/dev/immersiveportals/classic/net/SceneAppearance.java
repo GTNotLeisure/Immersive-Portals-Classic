@@ -4,11 +4,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.entity.DataWatcher;
 import net.minecraft.entity.DataWatcher.WatchableObject;
@@ -50,7 +50,7 @@ public class SceneAppearance {
     private static final int HANGING = 2;
     private static final int PAINTING = 4;
     private static final int SPAWN = 8;
-    private static final Set<Class<?>> FAILED = new HashSet<>();
+    private static final Set<Class<?>> FAILED = ConcurrentHashMap.newKeySet();
     private final int index;
     private final byte[] state;
 
@@ -295,13 +295,11 @@ public class SceneAppearance {
     }
 
     private static void warn(Entity entity, Throwable failure) {
-        synchronized (FAILED) {
-            if (FAILED.add(entity.getClass())) ImmersivePortals.LOG.warn(
-                "Skipping unsupported appearance data for {}",
-                entity.getClass()
-                    .getName(),
-                failure);
-        }
+        if (FAILED.add(entity.getClass())) ImmersivePortals.LOG.warn(
+            "Skipping unsupported appearance data for {}",
+            entity.getClass()
+                .getName(),
+            failure);
     }
 
     public static void write(ByteBuf out, List<SceneAppearance> updates) {

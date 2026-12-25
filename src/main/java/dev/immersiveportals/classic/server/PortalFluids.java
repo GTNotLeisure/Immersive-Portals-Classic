@@ -14,6 +14,7 @@ import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.fluids.BlockFluidClassic;
 
 import com.mojang.authlib.GameProfile;
 
@@ -113,6 +114,38 @@ public class PortalFluids {
             return true;
         }
 
+        public int quanta(BlockFluidClassic fluid, int nx, int ny, int nz, int quantaPerBlock) {
+            var step = lookup(nx, ny, nz, true);
+            if (step == null) return Integer.MIN_VALUE;
+            if (step == CLOSED || !step.receiving() && !step.face()
+                .group()
+                .twoWay()) return -1;
+            var block = step.block();
+            if (block == Blocks.air) return 0;
+            if (block != fluid) return -1;
+            return quantaPerBlock - step.metadata();
+        }
+
+        public boolean flowForge(BlockFluidClassic fluid, int nx, int ny, int nz, int meta, int densityDir,
+            int quantaPerBlock) {
+            var dir = direction(nx, ny, nz);
+            var step = PortalBoundaries.resolve(world, x, y, z, dir, false);
+            if (step == null) return false;
+            if (step == CLOSED) return true;
+            var source = new Cell(world, x, y, z);
+            var target = step.cell();
+            if (WRITING.contains(source) || WRITING.contains(target)) return true;
+            WRITING.add(source);
+            WRITING.add(target);
+            try {
+                flowThroughForge(source, fluid, dir, step, meta, densityDir, quantaPerBlock);
+            } finally {
+                WRITING.remove(source);
+                WRITING.remove(target);
+            }
+            return true;
+        }
+
         public void changed() {
             PortalBoundaries.changed(world, x, y, z);
         }
@@ -130,7 +163,8 @@ public class PortalFluids {
 
     public static Source enter(World world, int x, int y, int z, Block liquid) {
         var previous = current();
-        if ((liquid == Blocks.flowing_water || liquid == Blocks.flowing_lava) && world instanceof WorldServer server
+        if ((liquid == Blocks.flowing_water || liquid == Blocks.flowing_lava || liquid instanceof BlockFluidClassic)
+            && world instanceof WorldServer server
             && PortalBoundaries.nearby(server, x, y, z)) active = new Source(server, x, y, z);
         else if (previous != null) active = null;
         return previous;
@@ -234,6 +268,13 @@ public class PortalFluids {
             .getMaterial() != liquid;
     }
 
+    public static boolean canFlowForge(BlockFluidClassic fluid, Step step) {
+        if (step == CLOSED) return false;
+        var block = step.block();
+        if (block == Blocks.air || block == fluid) return true;
+        return !blocked(step);
+    }
+
     private static Step advance(Step step, ForgeDirection side) {
         var cell = step.cell();
         var next = cell.step(side, 1);
@@ -325,6 +366,51 @@ public class PortalFluids {
         }
         if (next == liquid && step.cell()
             .loaded() && step.block() == liquid) dest.scheduleBlockUpdate(x, y, z, liquid, liquid.tickRate(dest));
+        PortalBoundaries.changed(dest, x, y, z);
+    }
+
+    private static void flowThroughForge(Cell source, BlockFluidClassic fluid, ForgeDirection dir, Step step, int meta,
+        int densityDir, int quantaPerBlock) {
+        if (meta < 0 || meta >= quantaPerBlock) return;
+        var world = source.world();
+        var dest = step.world();
+        int x = step.x(), y = step.y(), z = step.z();
+        if (!PortalSignals.ready(world, source.x(), source.y(), source.z()) || !PortalSignals.ready(dest, x, y, z))
+            return;
+        if (world.getBlock(source.x(), source.y(), source.z()) != fluid) return;
+        int sourceMeta = world.getBlockMetadata(source.x(), source.y(), source.z());
+        var existing = step.block();
+        int oldMeta = step.metadata();
+        if (!canFlowForge(fluid, step)) return;
+        boolean vertical = densityDir < 0 && step.outDir() == ForgeDirection.DOWN
+            || densityDir > 0 && step.outDir() == ForgeDirection.UP;
+        int nextMeta = vertical ? 1 : meta;
+        if (nextMeta >= quantaPerBlock) return;
+        if (existing == fluid && (oldMeta == 0 || oldMeta <= nextMeta)) return;
+        try {
+            if (!propose(step, existing, oldMeta, fluid)) return;
+        } catch (RuntimeException | LinkageError failure) {
+            PortalSignals.report(dest.provider.dimensionId, x, y, z, failure);
+            return;
+        }
+
+        if (!canFlowForge(fluid, step)) return;
+        var live = PortalBoundaries.resolve(world, source.x(), source.y(), source.z(), dir, false);
+        if (live == null || live.face() != step.face()
+            || !step.equals(live)
+            || world.getBlock(source.x(), source.y(), source.z()) != fluid
+            || world.getBlockMetadata(source.x(), source.y(), source.z()) != sourceMeta
+            || step.block() != existing
+            || step.metadata() != oldMeta
+            || !step.cell()
+                .loadedWithNeighbors()
+            || !dest.setBlock(x, y, z, fluid, nextMeta, 3)) return;
+
+        if (existing != Blocks.air && existing != fluid) {
+            existing.dropBlockAsItem(dest, x, y, z, oldMeta, 0);
+        }
+        if (step.cell()
+            .loaded() && step.block() == fluid) dest.scheduleBlockUpdate(x, y, z, fluid, fluid.tickRate(dest));
         PortalBoundaries.changed(dest, x, y, z);
     }
 

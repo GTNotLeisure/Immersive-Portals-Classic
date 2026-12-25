@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import net.minecraft.util.LongHashMap;
 import net.minecraft.util.MathHelper;
 import net.minecraft.world.ChunkCoordIntPair;
 import net.minecraft.world.WorldServer;
@@ -27,6 +26,8 @@ import dev.immersiveportals.classic.core.math.Box3D;
 import dev.immersiveportals.classic.core.math.Vec3D;
 import dev.immersiveportals.classic.core.portal.PortalFlags;
 import dev.immersiveportals.classic.core.portal.PortalSnapshot;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 
 public class PortalNeighbors {
 
@@ -34,7 +35,7 @@ public class PortalNeighbors {
     private static final int ACCESS = PortalFlags.VISIBLE | PortalFlags.TELEPORTABLE | PortalFlags.INTERACTABLE;
     private static final List<Surface> SURFACES = new ArrayList<>();
     private static final Map<UUID, List<PortalFace>> INDEXED = new HashMap<>();
-    private static LongHashMap dimensions = new LongHashMap();
+    private static final Int2ObjectOpenHashMap<Long2ObjectOpenHashMap<Column>> DIMENSIONS = new Int2ObjectOpenHashMap<>();
     private static volatile Thread server;
     private static PortalRegistry current;
     private static long revision;
@@ -100,8 +101,8 @@ public class PortalNeighbors {
     }
 
     private static Column column(int dimension, int x, int z) {
-        var map = (LongHashMap) dimensions.getValueByKey(dimension);
-        return map == null ? null : (Column) map.getValueByKey(ChunkCoordIntPair.chunkXZ2Int(x, z));
+        var map = DIMENSIONS.get(dimension);
+        return map == null ? null : map.get(ChunkCoordIntPair.chunkXZ2Int(x, z));
     }
 
     @SubscribeEvent
@@ -115,7 +116,7 @@ public class PortalNeighbors {
          * A pending disconnect may outlive the last gate in this dimension.
          */
         PortalSignals.chunksChanged();
-        if (!redstone || dimensions.getValueByKey(dimension) == null) return;
+        if (!redstone || !DIMENSIONS.containsKey(dimension)) return;
         // Native indirect power on an opaque block can read its six immediate neighbors.
         int x = chunk.xPosition << 4;
         int z = chunk.zPosition << 4;
@@ -189,7 +190,7 @@ public class PortalNeighbors {
         resolving = false;
         SURFACES.clear();
         INDEXED.clear();
-        dimensions = new LongHashMap();
+        DIMENSIONS.clear();
         PortalSignals.clear();
         PortalBoundaries.clear();
     }
@@ -229,7 +230,7 @@ public class PortalNeighbors {
         for (var face : faces) {
             var portal = face.portal();
             int dimension = Integer.parseInt(portal.dimension());
-            if (dimensions.getValueByKey(dimension) == null) continue;
+            if (!DIMENSIONS.containsKey(dimension)) continue;
             var area = portal.bounds()
                 .inflate(1);
             int minX = low(area.minX()), maxX = high(area.maxX());
@@ -305,11 +306,11 @@ public class PortalNeighbors {
     }
 
     private static void columns(Surface surface, boolean add) {
-        var map = (LongHashMap) dimensions.getValueByKey(surface.dimension);
+        var map = DIMENSIONS.get(surface.dimension);
         if (map == null) {
             if (!add) return;
-            map = new LongHashMap();
-            dimensions.add(surface.dimension, map);
+            map = new Long2ObjectOpenHashMap<>();
+            DIMENSIONS.put(surface.dimension, map);
         }
         var side = surface.side;
         int cx0 = (surface.x0 + Math.min(side.offsetX, 0)) >> 4;
@@ -319,7 +320,7 @@ public class PortalNeighbors {
         for (int cx = cx0; cx <= cx1; cx++) {
             for (int cz = cz0; cz <= cz1; cz++) {
                 long key = ChunkCoordIntPair.chunkXZ2Int(cx, cz);
-                var column = (Column) map.getValueByKey(key);
+                var column = map.get(key);
                 if (!add) {
                     if (column == null) continue;
                     column.remove(surface);
@@ -328,12 +329,12 @@ public class PortalNeighbors {
                 }
                 if (column == null) {
                     column = new Column();
-                    map.add(key, column);
+                    map.put(key, column);
                 }
                 column.add(surface);
             }
         }
-        if (map.getNumHashElements() == 0) dimensions.remove(surface.dimension);
+        if (map.isEmpty()) DIMENSIONS.remove(surface.dimension);
     }
 
     private static int low(double value) {

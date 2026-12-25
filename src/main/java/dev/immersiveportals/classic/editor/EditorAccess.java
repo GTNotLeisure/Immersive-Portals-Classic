@@ -38,6 +38,10 @@ public class EditorAccess {
         SESSIONS.remove(player);
     }
 
+    public static void clear() {
+        SESSIONS.clear();
+    }
+
     public static void publish(EntityPlayerMP player, PortalRegistry registry, StatsMessage update) {
         var session = SESSIONS.computeIfAbsent(player, ignored -> new Session());
         boolean allowed = registry.canEdit(player, null);
