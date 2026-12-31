@@ -48,11 +48,10 @@ public class PortalTerrainPass implements AutoCloseable {
     private Distant distant;
     private Translucent distantLayer;
     private boolean drewDistant;
-    private final List<Opening> overlays = new ArrayList<>();
+    private final List<Translucent> overlays = new ArrayList<>();
     private final Set<UUID> composed = new HashSet<>();
     private int viewCount;
     private int bodyDraws;
-    private float overlayTicks;
     private boolean collecting;
 
     private record Opening(ViewPlanner.Node node, PortalCamera camera, PortalSurface surface, int dimension, Vec3D exit,
@@ -526,10 +525,7 @@ public class PortalTerrainPass implements AutoCloseable {
                                 && layer.meshes()
                                     .stream()
                                     .anyMatch(PortalSectionMesh::hasTranslucent));
-                    if (opening != null && !opening.crossing()) {
-                        overlayTicks = layer.partialTicks();
-                        overlays.add(opening);
-                    }
+                    if (opening != null) overlays.add(layer);
                 } finally {
                     if (opening != null) opening.exitView();
                 }
@@ -550,7 +546,8 @@ public class PortalTerrainPass implements AutoCloseable {
     public void overlays(Minecraft client) {
         if (overlays.isEmpty()) return;
         try {
-            for (var opening : overlays) {
+            for (var layer : overlays) {
+                var opening = layer.opening();
                 opening.enter();
                 try {
                     shaders.overlays(
@@ -559,7 +556,9 @@ public class PortalTerrainPass implements AutoCloseable {
                         opening.node(),
                         opening.camera(),
                         opening.dimension(),
-                        overlayTicks,
+                        layer.partialTicks(),
+                        layer.meshes(),
+                        opening.crossing(),
                         matrix,
                         plane);
                 } finally {

@@ -278,11 +278,22 @@ public class PortalShaders implements AutoCloseable {
     @Optional.Method(modid = Mods.Id.ANGELICA)
     public void overlays(Minecraft client, PortalSurface surface, ViewPlanner.Node node, PortalCamera camera,
         int dimension, float partialTicks, FloatBuffer matrix, DoubleBuffer plane) {
-        if (node.children()
-            .isEmpty() && !PortalTargeting.intercepts()
-            && !FormationEffects.visible()
-            && (!PortalConfig.editorPreview || client.currentScreen == null && DoorTool.held(client.thePlayer) == null))
-            return;
+        overlays(client, surface, node, camera, dimension, partialTicks, List.of(), false, matrix, plane);
+    }
+
+    @Optional.Method(modid = Mods.Id.ANGELICA)
+    protected void overlays(Minecraft client, PortalSurface surface, ViewPlanner.Node node, PortalCamera camera,
+        int dimension, float partialTicks, List<PortalSectionMesh> meshes, boolean crossing, FloatBuffer matrix,
+        DoubleBuffer plane) {
+        if (!PortalRenderer.glassActive()) {
+            if (crossing) return;
+            if (node.children()
+                .isEmpty() && !PortalTargeting.intercepts()
+                && !FormationEffects.visible()
+                && (!PortalConfig.editorPreview
+                    || client.currentScreen == null && DoorTool.held(client.thePlayer) == null))
+                return;
+        }
         var target = client.getFramebuffer();
         if (surface != null
             && (preparedFrame != SystemTimeUniforms.COUNTER.getAsInt() || !(target instanceof IRenderTargetExt depth)
@@ -303,12 +314,15 @@ public class PortalShaders implements AutoCloseable {
             OpenGlHelper.setActiveTexture(OpenGlHelper.lightmapTexUnit);
             GL11.glDisable(GL11.GL_TEXTURE_2D);
             OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
-            camera.applyTerrain(matrix, plane, node.portal());
+            if (crossing) camera.applySky(matrix);
+            else camera.applyTerrain(matrix, plane, node.portal());
             try {
-                try (var curve = PortalCurveClip.enter(node.portal(), camera.eye(), false)) {
-                    PortalTargeting.drawOutline(node, camera.eye());
+                if (!crossing) {
+                    try (var curve = PortalCurveClip.enter(node.portal(), camera.eye(), false)) {
+                        PortalTargeting.drawOutline(node, camera.eye());
+                    }
                 }
-                PortalRenderer.renderOverlays(client, node, camera, dimension, partialTicks, true);
+                PortalRenderer.renderOverlays(client, node, camera, dimension, partialTicks, true, meshes, crossing);
             } finally {
                 BatchStateGuard.beforeChange();
             }

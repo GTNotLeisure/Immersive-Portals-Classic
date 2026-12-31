@@ -1133,7 +1133,6 @@ public class PortalShaderView implements AutoCloseable {
         private void overlays(Minecraft client, View root, List<View> views) {
             for (int i = views.size() - 1; i >= 0; i--) {
                 var view = views.get(i);
-                if (view.crossing()) continue;
                 var surface = masks.isEmpty() ? null
                     : view.opening()
                         .surface();
@@ -1146,6 +1145,8 @@ public class PortalShaderView implements AutoCloseable {
                         view.camera(),
                         view.dimension(),
                         view.partialTicks(),
+                        view.meshes(),
+                        view.crossing(),
                         matrix,
                         plane);
                 } finally {

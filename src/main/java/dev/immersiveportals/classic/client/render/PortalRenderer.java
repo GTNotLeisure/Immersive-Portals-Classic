@@ -18,6 +18,8 @@ import net.minecraft.client.renderer.texture.TextureMap;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.util.MathHelper;
+import net.minecraft.world.World;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.client.MinecraftForgeClient;
 import net.minecraftforge.client.event.RenderBlockOverlayEvent;
@@ -92,6 +94,7 @@ public class PortalRenderer implements AutoCloseable {
     private WorldClient world;
     private int idleFrames;
     private int viewsLastFrame;
+    private int glassGroups;
     private long nextError;
     private boolean rendering;
     private boolean releaseShadersPending;
@@ -589,6 +592,7 @@ public class PortalRenderer implements AutoCloseable {
                 return;
             }
             var plan = active.plan();
+            glassGroups = Mods.PowerToolClassic.isModLoaded() ? PowerToolOutlines.selected(mc.thePlayer) : 0;
             terrainPass.overlays(mc);
             var camera = active.camera();
             long deadline = System.nanoTime() + (long) (PortalConfig.renderBudgetMs * 1_000_000);
@@ -634,6 +638,7 @@ public class PortalRenderer implements AutoCloseable {
         } catch (RuntimeException | LinkageError failure) {
             report(failure);
         } finally {
+            glassGroups = 0;
             frame = null;
             terrainStageSeen = false;
             finishRendering();
@@ -775,10 +780,8 @@ public class PortalRenderer implements AutoCloseable {
                 }
                 if (cameraCrossing) cameraMask.maskCamera();
                 drawPass(mc, view, 1);
-                if (!crossing) {
-                    PortalTargeting.drawOutline(node, camera.eye());
-                    renderOverlays(mc, node, camera, view.dimension(), view.partialTicks(), false);
-                }
+                if (!crossing) PortalTargeting.drawOutline(node, camera.eye());
+                renderOverlays(mc, node, camera, dimension, view.partialTicks(), false, view.meshes(), crossing);
                 texture = layer.target.texture();
             }
         } catch (RuntimeException | LinkageError failure) {
@@ -918,20 +921,41 @@ public class PortalRenderer implements AutoCloseable {
         return Math.max(1, Math.min(cap, (int) Math.ceil(reach / 16)));
     }
 
+    protected static boolean glassActive() {
+        return installed != null && installed.glassGroups != 0;
+    }
+
+    private void drawGlass(Minecraft client, ViewPlanner.Node node, PortalCamera camera, int dimension,
+        List<PortalSectionMesh> visible) {
+        var local = client.theWorld.provider.dimensionId == dimension ? client.theWorld : null;
+        var remote = terrain.blocks(dimension) instanceof World snapshot ? snapshot : null;
+        int radius = MathHelper.clamp_int(client.gameSettings.renderDistanceChunks, 2, 16) * 16;
+        PowerToolOutlines
+            .draw(visible, glassGroups, local, remote, camera, node.cone(), radius, cameraForeground(client));
+    }
+
     public static void renderOverlays(Minecraft mc, ViewPlanner.Node node, PortalCamera camera, int dimension,
         float partialTicks, boolean deferred) {
+        renderOverlays(mc, node, camera, dimension, partialTicks, deferred, List.of(), false);
+    }
+
+    protected static void renderOverlays(Minecraft mc, ViewPlanner.Node node, PortalCamera camera, int dimension,
+        float partialTicks, boolean deferred, List<PortalSectionMesh> visible, boolean crossing) {
         var renderer = installed;
-        if (renderer == null || mc.thePlayer == null
-            || !FormationEffects.visible() && !PortalConfig.editorPreview
-                && node.children()
-                    .isEmpty())
-            return;
+        if (renderer == null || mc.thePlayer == null) return;
+        boolean glass = renderer.glassGroups != 0 && !visible.isEmpty();
+        boolean guides = !crossing && (FormationEffects.visible() || PortalConfig.editorPreview
+            || !node.children()
+                .isEmpty());
+        if (!glass && !guides) return;
         try {
             // Rim depth uses normalized projected rays. Geometry and previews require the parent's world matrix.
-            if (!node.children()
+            if (!crossing && !node.children()
                 .isEmpty())
                 renderer.border.drawInView(mc.renderViewEntity, camera, node.children(), partialTicks, deferred);
-            try (var clip = PortalCurveClip.enter(node.portal(), camera.eye(), false)) {
+            try (var clip = crossing ? null : PortalCurveClip.enter(node.portal(), camera.eye(), false)) {
+                if (glass) renderer.drawGlass(mc, node, camera, dimension, visible);
+                if (!guides) return;
                 if (FormationEffects.visible()) FormationEffects.draw(mc, partialTicks, camera.eye(), dimension, true);
                 DoorControls.renderThrough(mc, partialTicks, camera.eye(), dimension);
                 EditorHud.renderThrough(mc, partialTicks, camera.eye(), dimension);

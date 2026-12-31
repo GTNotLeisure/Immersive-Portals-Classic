@@ -71,6 +71,7 @@ public class PortalSectionMesh implements AutoCloseable {
     private final PortalCompatibility.SpriteCapture sprites;
     private final List<TileEntity> tiles = new ArrayList<>();
     private final List<PortalStaticTile> staticTiles = new ArrayList<>();
+    private PowerToolOutlines outlines;
     private short[] departureTiles;
     private PortalTranslucency translucency;
     private LodIndices[] lodIndices;
@@ -222,6 +223,7 @@ public class PortalSectionMesh implements AutoCloseable {
         PortalCompatibility.Materials materials) {
         var remote = blocks instanceof RemoteBlocks snapshot ? snapshot : null;
         boolean direct = remote != null && remote.getClass() == RemoteBlocks.class;
+        boolean collectOutlines = pass == 0 && Mods.PowerToolClassic.isModLoaded();
         var section = remote == null ? null : remote.focusSection(x >> 4, y >> 4, z >> 4);
         if (remote != null && (section == null || !section.hasBlocks())) return;
         int depth = TessellatorManager.getDirectCaptureDepth();
@@ -249,6 +251,7 @@ public class PortalSectionMesh implements AutoCloseable {
                         int first = tess.getVertexCount();
                         boolean tileBlock = false;
                         try {
+                            int type = block.getRenderType();
                             if (pass == 0 && block.hasTileEntity(
                                 section != null ? section.metadata(cell)
                                     : local == null ? blocks.getBlockMetadata(bx, by, bz)
@@ -259,6 +262,8 @@ public class PortalSectionMesh implements AutoCloseable {
                                  */
                                 TileEntity tile = local == null ? blocks.getTileEntity(bx, by, bz)
                                     : local.getTileEntityUnsafe(column, by, bz - z);
+                                if (collectOutlines) outlines = PowerToolOutlines
+                                    .capture(outlines, block, type, tile, cell, remote != null);
                                 if (tile == null && (section != null || local != null)
                                     && PortalStaticTile.supported(block)) {
                                     var model = PortalStaticTile.capture(blocks, block, bx, by, bz);
@@ -270,7 +275,6 @@ public class PortalSectionMesh implements AutoCloseable {
                                 }
                                 tileBlock = tile != null;
                             }
-                            int type = block.getRenderType();
                             if (type != -1 && PortalCompatibility.canRenderInPass(block, pass, materials)) {
                                 if (type == 0 && (section != null || blocks instanceof WorldClient)
                                     && (candidates & 1 << column) != 0
@@ -567,6 +571,10 @@ public class PortalSectionMesh implements AutoCloseable {
         return tiles;
     }
 
+    protected PowerToolOutlines outlines() {
+        return outlines;
+    }
+
     public List<PortalStaticTile> staticTiles() {
         return staticTiles;
     }
@@ -575,6 +583,7 @@ public class PortalSectionMesh implements AutoCloseable {
      * Keep only local positions and simple models so the departing world can be collected.
      */
     protected void detachTiles(Chunk column) {
+        if (outlines != null) outlines.detach();
         int size = tiles.size() + staticTiles.size();
         if (size == 0) return;
         if (!column.isChunkLoaded || !column.isTerrainPopulated
@@ -638,7 +647,7 @@ public class PortalSectionMesh implements AutoCloseable {
     }
 
     public boolean hasContents() {
-        return coverage != null ? hasOpaque() || hasTranslucent() : bytes > 0 || hasTiles();
+        return coverage != null ? hasOpaque() || hasTranslucent() : bytes > 0 || hasTiles() || outlines != null;
     }
 
     // RenderBlocks emits brightness and color, but leaves normals unset for most cube faces.
@@ -847,6 +856,7 @@ public class PortalSectionMesh implements AutoCloseable {
         if (coverage != null) return;
         tiles.clear();
         staticTiles.clear();
+        outlines = null;
         departureTiles = null;
         bytes = 0;
         try {

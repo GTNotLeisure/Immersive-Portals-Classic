@@ -82,6 +82,7 @@ public enum Mods implements IMod, ITargetMod {
     AE2FC(Id.AE2FC),
     WirelessCraftingTerminal(Id.WIRELESS_CRAFTING_TERMINAL),
     SGCraft(Id.SGCRAFT),
+    PowerToolClassic(Id.POWER_TOOL_CLASSIC),
     GTNotLeisure(Id.GTNL);
 
     public static class Id {
@@ -151,6 +152,7 @@ public enum Mods implements IMod, ITargetMod {
         public static final String AE2FC = "ae2fc";
         public static final String WIRELESS_CRAFTING_TERMINAL = "ae2wct";
         public static final String SGCRAFT = "SGCraft";
+        public static final String POWER_TOOL_CLASSIC = "powertoolclassic";
         public static final String GTNL = "sciencenotleisure";
 
         private Id() {}
