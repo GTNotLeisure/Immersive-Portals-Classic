@@ -22,6 +22,7 @@ import com.gtnewhorizons.angelica.glsm.ffp.FFPVertexLighting;
 import com.gtnewhorizons.angelica.glsm.ffp.ParticleQuadMesh;
 import com.gtnewhorizons.angelica.glsm.ffp.WeatherQuadMesh;
 import com.gtnewhorizons.angelica.rendering.ParticleRunSplitter;
+import com.gtnewhorizons.angelica.rendering.celeritas.TerrainVertexFormats;
 import com.gtnewhorizons.angelica.rendering.particles.BopParticleDescriptors;
 import com.gtnewhorizons.angelica.rendering.particles.ParticleAlphaCutoff;
 import com.gtnewhorizons.angelica.rendering.particles.ParticleCaptureTessellator;
@@ -451,7 +452,7 @@ public class DimensionPreparation {
             try {
                 var programs = PortalShaderProgram.resolve(pack, name, id);
                 if (programs != null) {
-                    DeferredWorldRenderingPipeline.warmupTransforms(programs);
+                    DeferredWorldRenderingPipeline.warmupTransforms(programs, TerrainVertexFormats.forShaders());
                     ImmersivePortals.LOG.debug("Queued Angelica shader transforms for {}", name);
                 }
             } catch (RuntimeException failure) {

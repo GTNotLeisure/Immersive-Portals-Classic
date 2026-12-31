@@ -86,9 +86,11 @@ public class PortalTerrainPrograms implements PortalSliceHandoff.Programs {
         while (iterator.hasNext()) {
             var item = iterator.next();
             var options = item.getKey();
+            if (!options.sampling()
+                .equals(configuration.terrainSampling())) continue;
             for (var pass : passes) {
                 if (!compatible(options.pass(), pass)) continue;
-                var key = new ChunkShaderOptions(List.copyOf(options.components()), pass);
+                var key = new ChunkShaderOptions(List.copyOf(options.components()), pass, options.sampling());
                 if (destination.containsKey(key)) break;
                 destination.put(key, item.getValue());
                 iterator.remove();
